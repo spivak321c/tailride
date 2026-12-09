@@ -8,6 +8,8 @@ import app.tailride.core.Hazard
 import app.tailride.core.HazardType
 import app.tailride.core.PriceStats
 import app.tailride.core.RideResult
+import app.tailride.core.outcomeHeadline
+import app.tailride.core.pointCountLabel
 import app.tailride.core.RideVerdict
 import app.tailride.core.TimeRange
 import app.tailride.data.db.RideHistoryEntity
@@ -65,13 +67,14 @@ class Phase4StatsAndPersistenceTest {
     assertEquals(95.0, stats.endPrice, 1e-6)
     assertEquals(-5.0, stats.returnPct, 1e-6)
     assertEquals(25.0, stats.maxDrawdownPct, 1e-6)
+    assertEquals(10.0, stats.worstFromStartPct, 1e-6)
     assertEquals(50.0, stats.daysUnderwaterPct, 1e-6)
     assertEquals(20.0, stats.bestBinMovePct, 1e-6)
     assertEquals(-25.0, stats.worstBinMovePct, 1e-6)
   }
 
   @Test
-  fun `computeVerdict respects drawdown thresholds and rug-shaped chasm rule`() {
+  fun `computeVerdict applies the full-range rug pattern to every ride outcome`() {
     val calmCourse = dummyCourse(doubleArrayOf(100.0, 105.0))
     fun statsWithDd(dd: Double) =
       PriceStats(100.0, 100.0, 0.0, dd, 0.0, 0.0, 0.0)
@@ -116,9 +119,9 @@ class Phase4StatsAndPersistenceTest {
       RideVerdict.RUG_SHAPED,
       Stats.computeVerdict(collapseCourse, statsWithDd(30.0), EndReason.CHASM),
     )
-    // Same collapse course, if rider crashed earlier rather than falling into the chasm, uses drawdown
+    // The full selected range still contains the liquidity-collapse pattern even if the rider crashed earlier.
     assertEquals(
-      RideVerdict.BUMPY,
+      RideVerdict.RUG_SHAPED,
       Stats.computeVerdict(collapseCourse, statsWithDd(30.0), EndReason.CRASH),
     )
   }
@@ -169,6 +172,7 @@ class Phase4StatsAndPersistenceTest {
         survivalPct = 74,
         verdict = RideVerdict.RUG_SHAPED,
         maxDropPct = 82.5,
+        worstFromStartPct = 91.2,
         riddenReturnPct = -44.2,
         daysUnderwaterPct = 61.0,
         bestMovePct = 28.4,
@@ -193,6 +197,11 @@ class Phase4StatsAndPersistenceTest {
         onchainDataPresent = true,
       )
 
+    assertEquals("Dropped at 74%", original.outcomeHeadline())
+    assertEquals("Finished the ride", original.copy(endReason = EndReason.FINISHED).outcomeHeadline())
+    assertEquals("1 point", pointCountLabel(1))
+    assertEquals("0 points", pointCountLabel(0))
+
     val entity = RideHistoryEntity.fromRideResult(original)
     assertEquals("ride-abc-123", entity.rideId)
     assertEquals("solana_token_vapr", entity.assetKey)
@@ -203,6 +212,7 @@ class Phase4StatsAndPersistenceTest {
     assertEquals(1480, entity.points)
     assertEquals("CHASM", entity.endReason)
     assertEquals(1_764_806_400_000L, entity.createdAt)
+    assertEquals(91.2, entity.worstFromStartPct!!, 1e-6)
     assertNull(entity.sealedSignature)
 
     val restored = entity.toRideResult()
@@ -212,12 +222,17 @@ class Phase4StatsAndPersistenceTest {
     assertEquals(original.verdict, restored.verdict)
     assertEquals(original.survivalPct, restored.survivalPct)
     assertEquals(original.points, restored.points)
+    assertTrue(restored.fullRangeStats)
     assertEquals(original.endReason, restored.endReason)
     assertEquals(original.hazardsCleared, restored.hazardsCleared)
     assertEquals(original.hazardsTotal, restored.hazardsTotal)
     assertEquals(original.hasLiquidityDrops, restored.hasLiquidityDrops)
     assertEquals(original.maxDropPct, restored.maxDropPct, 1e-6)
+    assertEquals(original.worstFromStartPct!!, restored.worstFromStartPct!!, 1e-6)
     assertEquals(original.riddenReturnPct, restored.riddenReturnPct, 1e-6)
+
+    val legacyRide = original.copy(worstFromStartPct = null)
+    assertNull(RideHistoryEntity.fromRideResult(legacyRide).toRideResult().worstFromStartPct)
     assertEquals(original.daysUnderwaterPct, restored.daysUnderwaterPct, 1e-6)
     assertEquals(original.bestMovePct, restored.bestMovePct, 1e-6)
   }

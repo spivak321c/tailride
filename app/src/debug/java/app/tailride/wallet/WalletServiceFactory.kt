@@ -1,26 +1,21 @@
 package app.tailride.wallet
 
 import android.content.Context
-import com.example.BuildConfig
+import app.tailride.data.remote.ProxyApiClient
 import com.solana.mobilewalletadapter.clientlib.ActivityResultSender
 import kotlinx.coroutines.CoroutineScope
-import okhttp3.OkHttpClient
 
 object WalletServiceFactory {
   fun create(
     context: Context,
     activityResultSender: ActivityResultSender,
-    okHttpClient: OkHttpClient,
+    apiClient: ProxyApiClient,
     scope: CoroutineScope,
   ): WalletService =
-    if (BuildConfig.PREVIEW_WALLET) {
-      PreviewWalletService()
-    } else {
-      MwaWalletService(
-        activityResultSender = activityResultSender,
-        sessionStore = WalletSessionStore(context),
-        seekerChecker = SeekerGenesisChecker(okHttpClient = okHttpClient),
-        scope = scope,
-      )
-    }
+    MwaWalletService(
+      activityResultSender = activityResultSender,
+      sessionStore = WalletSessionStore(context),
+      seekerChecker = SeekerGenesisChecker(apiClient = apiClient),
+      scope = scope,
+    )
 }

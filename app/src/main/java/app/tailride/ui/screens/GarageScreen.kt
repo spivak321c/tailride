@@ -1,7 +1,6 @@
 package app.tailride.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -11,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -43,8 +43,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -59,28 +57,25 @@ import app.tailride.data.CourseLoadResult
 import app.tailride.ui.components.AssetLogoAvatar
 import app.tailride.ui.components.AttributionFooter
 import app.tailride.ui.components.ConnectWalletChip
+import app.tailride.ui.components.CourseTerrainPreview
 import app.tailride.ui.components.CourseErrorCard
 import app.tailride.ui.components.RiskChip
 import app.tailride.ui.components.SampleSnapshotBanner
+import app.tailride.ui.components.StatStripCell
+import app.tailride.ui.components.StatStripDivider
 import app.tailride.ui.components.TailrideButton
 import app.tailride.ui.theme.Amber
-import app.tailride.ui.theme.BrightGreen
+import app.tailride.ui.theme.TailColors
 import app.tailride.ui.theme.GeckoGreen
 import app.tailride.ui.theme.Lambo
-import app.tailride.ui.theme.MoonLight
-import app.tailride.ui.theme.MoonNight
-import app.tailride.ui.theme.Pink
-import app.tailride.ui.theme.StarDust3
-import app.tailride.ui.theme.StarDust7
-import app.tailride.ui.theme.StarDust8
-import app.tailride.ui.theme.StarDust9
+import app.tailride.ui.theme.Sky
 import app.tailride.ui.theme.Tongue
 import app.tailride.ui.theme.assetAccentForKey
-import app.tailride.ui.theme.blendWithMoonNight
 import app.tailride.ui.theme.tabular
+import app.tailride.core.signedPercentLabel
 import com.example.R
 import java.util.Locale
-import kotlin.math.max
+import kotlin.math.roundToInt
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -91,6 +86,7 @@ fun GarageScreen(
   rookieAssist: Boolean,
   onRookieAssistChanged: (Boolean) -> Unit,
   walletState: WalletState,
+  hasGoldenRiderUnlocked: Boolean,
   loadCourse: suspend (String, TimeRange, Boolean) -> CourseLoadResult,
   onBack: () -> Unit,
   onWalletClick: () -> Unit,
@@ -112,7 +108,7 @@ fun GarageScreen(
   val accent = if (isMystery) app.tailride.ui.theme.Sky else assetAccentForKey(assetKey)
 
   Column(
-    modifier = modifier.fillMaxSize().background(MoonNight),
+    modifier = modifier.fillMaxSize().background(TailColors.background),
   ) {
     // Top bar
     Row(
@@ -127,7 +123,19 @@ fun GarageScreen(
         Icon(
           imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
           contentDescription = "Back",
-          tint = MoonLight,
+          tint = TailColors.textPrimary,
+        )
+      }
+      Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+        Text(
+          text = "Garage",
+          style = MaterialTheme.typography.titleMedium,
+          color = TailColors.textPrimary,
+        )
+        Text(
+          text = "Pick your track",
+          style = MaterialTheme.typography.bodySmall,
+          color = TailColors.textSecondary,
         )
       }
       ConnectWalletChip(walletState = walletState, onClick = onWalletClick)
@@ -181,127 +189,117 @@ fun GarageScreen(
             )
           }
 
-          // Asset header with accent glow (hides name/symbol/logo for Daily Mystery)
-          Surface(
-            shape = RoundedCornerShape(24.dp),
-            color = accent.blendWithMoonNight(0.12f),
-            border = BorderStroke(1.dp, accent.blendWithMoonNight(0.40f)),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            modifier = Modifier.fillMaxWidth(),
+          Box(
+            modifier = Modifier
+              .fillMaxWidth()
+              .height(252.dp)
+              .clip(RoundedCornerShape(28.dp))
+              .background(TailColors.surface)
+              .testTag("garage_course_hero"),
           ) {
+            CourseTerrainPreview(
+              x = course.x,
+              y = course.y,
+              hazards = course.hazards,
+              accent = accent,
+              modifier = Modifier.fillMaxSize().padding(top = 36.dp, bottom = 8.dp),
+            )
             Row(
+              modifier = Modifier.align(Alignment.TopStart).fillMaxWidth().padding(16.dp),
               verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(16.dp),
-              modifier = Modifier.padding(16.dp),
+              horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
               if (hideIdentity) {
-                RiderEmblem(
-                  bodyColor = if (isSeekerHolder) Lambo else accent,
-                  sledColor = if (isSeekerHolder) Amber else StarDust3,
-                  modifier = Modifier.size(56.dp),
-                )
+                Surface(shape = CircleShape, color = accent.copy(alpha = 0.18f)) {
+                  Box(modifier = Modifier.size(44.dp), contentAlignment = Alignment.Center) {
+                    Text("?", style = MaterialTheme.typography.titleLarge, color = accent)
+                  }
+                }
               } else {
                 AssetLogoAvatar(
                   logoUrl = loaded.asset.logoUrl,
                   symbol = loaded.asset.symbol,
-                  accent = if (isSeekerHolder) Lambo else accent,
-                  size = 56.dp,
+                  accent = accent,
+                  size = 44.dp,
                 )
               }
               Column(modifier = Modifier.weight(1f)) {
-                Surface(
-                  shape = CircleShape,
-                  color = StarDust9,
-                  border = BorderStroke(1.dp, StarDust7),
-                ) {
-                  Text(
-                    text = if (hideIdentity) "Mystery track" else loaded.asset.kind.displayLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = StarDust3,
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                  )
-                }
-                Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                  text = if (hideIdentity) "Hidden asset" else loaded.asset.name,
-                  style = MaterialTheme.typography.headlineMedium,
-                  color = MoonLight,
+                  if (hideIdentity) "Mystery track" else loaded.asset.name,
+                  style = MaterialTheme.typography.displaySmall,
+                  color = TailColors.textPrimary,
+                  maxLines = 1,
                   modifier = Modifier.testTag("garage_asset_name"),
                 )
                 Text(
-                  text =
-                    if (hideIdentity) {
-                      "Revealed on your Ride Report"
-                    } else {
-                      loaded.asset.symbol
-                    },
-                  style = MaterialTheme.typography.titleSmall,
-                  color = StarDust3,
+                  if (hideIdentity) "The reveal comes at the finish" else "${loaded.asset.symbol} is your course",
+                  style = MaterialTheme.typography.bodySmall,
+                  color = TailColors.textSecondary,
                   modifier = Modifier.testTag("garage_asset_symbol"),
                 )
               }
+              if (hasGoldenRiderUnlocked) {
+                Text(
+                  if (isSeekerHolder) "Genesis" else "Gold",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Lambo,
+                )
+              }
             }
+            Column(
+              modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth(0.76f).padding(16.dp),
+              verticalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Text(
+                courseHeadline(course.hazards),
+                style = MaterialTheme.typography.titleMedium,
+                color = TailColors.textPrimary,
+              )
+              Text(
+                if (course.hazards.isEmpty()) "Clear road ahead" else "${course.hazards.size} things to watch for",
+                style = MaterialTheme.typography.bodySmall,
+                color = TailColors.textSecondary,
+              )
+            }
+            RiderEmblem(
+              bodyColor = if (hasGoldenRiderUnlocked) Lambo else accent,
+              sledColor = if (hasGoldenRiderUnlocked) Amber else TailColors.textSecondary,
+              modifier = Modifier.align(Alignment.BottomEnd).padding(end = 12.dp, bottom = 8.dp).size(88.dp),
+            )
           }
 
-          // Sparkline preview drawn with Canvas directly from Course (x, y, hazards)
+          // Stats for the selected range
+          val stats = course.stats
           Surface(
             shape = RoundedCornerShape(16.dp),
-            color = StarDust9,
-            border = BorderStroke(1.dp, StarDust7),
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
-            modifier = Modifier.fillMaxWidth().testTag("garage_sparkline_card"),
+            color = TailColors.surface,
+            border = BorderStroke(1.dp, TailColors.outline),
+            modifier = Modifier.fillMaxWidth().testTag("garage_stats_strip"),
           ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-              ) {
-                Text(
-                  text = stringResource(R.string.garage_preview_label),
-                  style = MaterialTheme.typography.labelMedium,
-                  color = StarDust3,
-                )
-                val changeFormatted =
-                  String.format(
-                    Locale.US,
-                    "%+.1f%%",
-                    course.stats.returnPct,
-                  )
-                Text(
-                  text = changeFormatted,
-                  style = MaterialTheme.typography.titleMedium.tabular,
-                  color = if (course.stats.returnPct >= 0.0) BrightGreen else Tongue,
-                )
-              }
-
-              Spacer(modifier = Modifier.height(12.dp))
-
-              CourseSparklineCanvas(
-                course = course,
-                modifier =
-                  Modifier.fillMaxWidth().height(140.dp).testTag("garage_sparkline_canvas"),
+            Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
+              StatStripCell(
+                label = "Return",
+                value = signedPercentLabel(stats.returnPct),
+                supporting = "over range",
+                valueColor = if (stats.returnPct >= 0) TailColors.success else Tongue,
+                modifier = Modifier.weight(1f),
               )
-
-              Spacer(modifier = Modifier.height(12.dp))
-
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Text(
-                  text = "Start ${formatCompactPrice(course.stats.startPrice)}",
-                  style = MaterialTheme.typography.bodySmall.tabular,
-                  color = StarDust3,
-                )
-                Text(
-                  text = "End ${formatCompactPrice(course.stats.endPrice)}",
-                  style = MaterialTheme.typography.bodySmall.tabular,
-                  color = MoonLight,
-                )
-              }
+              StatStripDivider()
+              StatStripCell(
+                label = "Drawdown",
+                value = if (stats.maxDrawdownPct == 0.0) "0%" else "-${stats.maxDrawdownPct.roundToInt()}%",
+                supporting = "worst dip",
+                valueColor = if (stats.maxDrawdownPct == 0.0) TailColors.textPrimary else Tongue,
+                modifier = Modifier.weight(1f),
+              )
+              StatStripDivider()
+              StatStripCell(
+                label = "Best day",
+                value = signedPercentLabel(stats.bestBinMovePct),
+                supporting = "single move",
+                valueColor = if (stats.bestBinMovePct >= 0) TailColors.success else Tongue,
+                modifier = Modifier.weight(1f),
+              )
             }
           }
 
@@ -317,16 +315,10 @@ fun GarageScreen(
           }
 
           // Range selector
-          Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-              text = stringResource(R.string.garage_range_label),
-              style = MaterialTheme.typography.labelMedium,
-              color = StarDust3,
-            )
-            Row(
-              horizontalArrangement = Arrangement.spacedBy(8.dp),
-              modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            ) {
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          ) {
               TimeRange.entries.forEach { range ->
                 val selected = range == selectedRange
                 Box(
@@ -334,10 +326,10 @@ fun GarageScreen(
                     Modifier
                       .defaultMinSize(minWidth = 52.dp, minHeight = 48.dp)
                       .clip(CircleShape)
-                      .background(if (selected) GeckoGreen else StarDust9)
+                      .background(if (selected) TailColors.textPrimary else TailColors.surface)
                       .border(
                         width = 1.dp,
-                        color = if (selected) GeckoGreen else StarDust7,
+                        color = if (selected) TailColors.textPrimary else TailColors.outline,
                         shape = CircleShape,
                       )
                       .clickable { selectedRange = range }
@@ -351,18 +343,16 @@ fun GarageScreen(
                       MaterialTheme.typography.labelMedium.copy(
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
                       ).tabular,
-                    color = if (selected) MoonNight else MoonLight,
+                    color = if (selected) TailColors.background else TailColors.textPrimary,
                   )
                 }
               }
             }
-          }
 
           // Rookie assist toggle (persisted in DataStore)
           Surface(
             shape = RoundedCornerShape(16.dp),
-            color = StarDust9,
-            border = BorderStroke(1.dp, StarDust7),
+            color = TailColors.surface,
             tonalElevation = 0.dp,
             shadowElevation = 0.dp,
             modifier = Modifier.fillMaxWidth(),
@@ -376,12 +366,12 @@ fun GarageScreen(
                 Text(
                   text = stringResource(R.string.garage_rookie_assist),
                   style = MaterialTheme.typography.titleSmall,
-                  color = MoonLight,
+                  color = TailColors.textPrimary,
                 )
                 Text(
                   text = stringResource(R.string.garage_rookie_assist_desc),
                   style = MaterialTheme.typography.bodySmall,
-                  color = StarDust3,
+                  color = TailColors.textSecondary,
                 )
               }
               Switch(
@@ -389,11 +379,11 @@ fun GarageScreen(
                 onCheckedChange = onRookieAssistChanged,
                 colors =
                   SwitchDefaults.colors(
-                    checkedThumbColor = MoonNight,
-                    checkedTrackColor = GeckoGreen,
-                    uncheckedThumbColor = StarDust3,
-                    uncheckedTrackColor = StarDust8,
-                    uncheckedBorderColor = StarDust7,
+                    checkedThumbColor = TailColors.background,
+                    checkedTrackColor = Sky,
+                    uncheckedThumbColor = TailColors.textSecondary,
+                    uncheckedTrackColor = TailColors.surfaceAlt,
+                    uncheckedBorderColor = TailColors.outline,
                   ),
                 modifier = Modifier.testTag("rookie_assist_switch"),
               )
@@ -421,95 +411,19 @@ fun GarageScreen(
   }
 }
 
-@Composable
-private fun CourseSparklineCanvas(
-  course: Course,
-  modifier: Modifier = Modifier,
-) {
-  val xs = course.x
-  val ys = course.y
-  val hazards = course.hazards
-
-  Canvas(modifier = modifier) {
-    if (xs.size < 2 || ys.size < 2) return@Canvas
-    val padX = 8.dp.toPx()
-    val padY = 12.dp.toPx()
-    val usableW = (size.width - padX * 2f).coerceAtLeast(1f)
-    val usableH = (size.height - padY * 2f).coerceAtLeast(1f)
-
-    val maxX = max(1f, xs.last())
-    var minY = Float.POSITIVE_INFINITY
-    var maxY = Float.NEGATIVE_INFINITY
-    for (v in ys) {
-      if (v < minY) minY = v
-      if (v > maxY) maxY = v
-    }
-    val spanY = max(1f, maxY - minY)
-
-    fun mapPoint(i: Int): Offset {
-      val nx = (xs[i] / maxX).coerceIn(0f, 1f)
-      val ny = ((ys[i] - minY) / spanY).coerceIn(0f, 1f)
-      return Offset(padX + nx * usableW, padY + (1f - ny) * usableH)
-    }
-
-    drawLine(
-      color = StarDust7,
-      start = Offset(padX, size.height - padY),
-      end = Offset(size.width - padX, size.height - padY),
-      strokeWidth = 1.dp.toPx(),
-    )
-
-    for (i in 1 until xs.size) {
-      val start = mapPoint(i - 1)
-      val end = mapPoint(i)
-      val rising = ys[i] >= ys[i - 1]
-      val segmentColor = if (rising) BrightGreen else Tongue
-
-      drawLine(
-        color = segmentColor,
-        start = start,
-        end = end,
-        strokeWidth = 3.dp.toPx(),
-        cap = StrokeCap.Round,
-      )
-
-      if (i % 4 == 0) {
-        val tickDir = if (rising) -4.dp.toPx() else 4.dp.toPx()
-        drawLine(
-          color = segmentColor,
-          start = end,
-          end = Offset(end.x, end.y + tickDir),
-          strokeWidth = 1.5.dp.toPx(),
-          cap = StrokeCap.Round,
-        )
-      }
-    }
-
-    for (hazard in hazards) {
-      val idx = hazard.binIndex.coerceIn(0, xs.lastIndex)
-      val pos = mapPoint(idx)
-      val markerColor =
-        when (hazard.type) {
-          HazardType.CLIFF -> Tongue
-          HazardType.PUMP -> Lambo
-          HazardType.CHASM,
-          HazardType.END_OF_LINE -> Pink
-          HazardType.BOOST,
-          HazardType.MUD -> continue
-        }
-      drawCircle(
-        color = MoonNight,
-        radius = 5.dp.toPx(),
-        center = pos,
-      )
-      drawCircle(
-        color = markerColor,
-        radius = 3.5.dp.toPx(),
-        center = pos,
-      )
-    }
+private fun courseHeadline(hazards: List<app.tailride.core.Hazard>): String {
+  val drops = hazards.count { it.type == HazardType.CLIFF || it.type == HazardType.CHASM || it.type == HazardType.END_OF_LINE }
+  val boosts = hazards.count { it.type == HazardType.PUMP || it.type == HazardType.BOOST }
+  return when {
+    drops >= 3 -> "A few sharp drops. Keep your balance."
+    drops == 2 -> "Two big drops are waiting on this track."
+    drops == 1 && boosts > 0 -> "One big drop, with a boost to help you through."
+    drops == 1 -> "One big drop to watch for."
+    boosts > 0 -> "Mostly smooth ground, with a little lift."
+    else -> "A steady course. Find your rhythm."
   }
 }
+
 
 private fun formatCompactPrice(price: Double): String =
   when {

@@ -14,43 +14,34 @@ object SealMessageBuilder {
   }
 
   /**
-   * Builds the canonical UTF-8 payload signed by the rider's wallet:
-   * tailride:v1|courseHash|assetKey|range|survivalBasisPoints|inputHash|nonce|issuedAtUnix
+   * Builds the canonical UTF-8 JSON payload signed by the rider's wallet. It matches the
+   * proxy's strict ride message schema exactly: courseHash, survivalBp, points, issuedAt, nonce.
    */
   fun buildMessage(
     courseHash: String,
-    assetKey: String,
-    rangeCode: String,
     survivalBasisPoints: Int,
-    inputHash: String,
+    points: Int,
     nonceHex: String,
     issuedAtUnix: Long,
   ): String {
-    require(courseHash.isNotBlank() && '|' !in courseHash) { "Invalid courseHash" }
-    require(assetKey.isNotBlank() && '|' !in assetKey) { "Invalid assetKey" }
-    require(rangeCode.isNotBlank() && '|' !in rangeCode) { "Invalid rangeCode" }
+    require(courseHash.length == 64 && courseHash.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) {
+      "courseHash must be 64 hex characters"
+    }
     require(survivalBasisPoints in 0..10_000) { "survivalBasisPoints out of range" }
-    require(inputHash.isNotBlank() && '|' !in inputHash) { "Invalid inputHash" }
+    require(points in 0..1_000_000_000) { "points out of range" }
     require(nonceHex.length == 32 && nonceHex.all { it in '0'..'9' || it in 'a'..'f' }) {
       "Nonce must be 16 random bytes encoded as 32 lowercase hex chars"
     }
     require(issuedAtUnix > 0L) { "issuedAtUnix must be positive" }
 
     return buildString {
-      append("tailride:v1|")
-      append(courseHash.trim())
-      append('|')
-      append(assetKey.trim())
-      append('|')
-      append(rangeCode.trim().lowercase(Locale.US))
-      append('|')
-      append(survivalBasisPoints)
-      append('|')
-      append(inputHash.trim())
-      append('|')
-      append(nonceHex)
-      append('|')
-      append(issuedAtUnix)
+      append('{')
+      append("\"courseHash\":\"").append(courseHash).append("\",")
+      append("\"survivalBp\":").append(survivalBasisPoints).append(',')
+      append("\"points\":").append(points).append(',')
+      append("\"issuedAt\":").append(issuedAtUnix).append(',')
+      append("\"nonce\":\"").append(nonceHex).append('"')
+      append('}')
     }
   }
 

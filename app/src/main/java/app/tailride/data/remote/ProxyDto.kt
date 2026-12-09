@@ -38,7 +38,11 @@ data class ProxyAssetDto(
 @Serializable
 data class SearchResponseDto(
   val results: List<ProxyAssetDto> = emptyList(),
-)
+  // Compatibility with the pre-contract Worker /v1/featured response.
+  val items: List<ProxyAssetDto> = emptyList(),
+) {
+  fun toAssets(): List<AssetRef> = results.ifEmpty { items }.map { it.toAssetRef() }
+}
 
 @Serializable
 data class ProxySecurityDto(
@@ -115,28 +119,39 @@ data class DailyResponseDto(
 @Serializable
 data class LeaderboardEntryDto(
   val rank: Int? = null,
-  val address: String,
-  val survivalPct: Int,
-  val points: Int,
+  val address: String? = null,
+  val publicKey: String? = null,
+  val survivalPct: Int? = null,
+  val survivalBp: Int? = null,
+  val points: Int = 0,
   val verdict: String = "",
   val sealedAt: String? = null,
+  val createdAt: String? = null,
+  val isGoldenRider: Boolean = false,
 )
 
 @Serializable
 data class LeaderboardResponseDto(
   val results: List<LeaderboardEntryDto> = emptyList(),
   val entries: List<LeaderboardEntryDto> = emptyList(),
+  val rides: List<LeaderboardEntryDto> = emptyList(),
 ) {
   fun toDomainList(): List<LeaderboardEntry> {
-    val list = if (results.isNotEmpty()) results else entries
+    val list =
+      when {
+        results.isNotEmpty() -> results
+        entries.isNotEmpty() -> entries
+        else -> rides
+      }
     return list.take(50).mapIndexed { idx, dto ->
       LeaderboardEntry(
         rank = dto.rank ?: (idx + 1),
-        address = dto.address,
-        survivalPct = dto.survivalPct,
+        address = dto.address ?: dto.publicKey.orEmpty(),
+        survivalPct = dto.survivalPct ?: ((dto.survivalBp ?: 0) / 100),
         points = dto.points,
         verdict = dto.verdict,
-        sealedAt = dto.sealedAt,
+        sealedAt = dto.sealedAt ?: dto.createdAt,
+        isGoldenRider = dto.isGoldenRider,
       )
     }
   }
@@ -144,20 +159,28 @@ data class LeaderboardResponseDto(
 
 @Serializable
 data class SealRideRequestDto(
-  val rideId: String,
-  val assetKey: String,
-  val range: String,
-  val courseHash: String,
-  val inputHash: String,
-  val survivalPct: Int,
-  val points: Int,
-  val endReason: String,
-  val address: String,
+  val message: String,
   val signature: String,
+  val publicKey: String,
 )
 
 @Serializable
 data class SealRideResponseDto(
-  val verified: Boolean = false,
-  val rideId: String? = null,
+  val ok: Boolean = false,
+  val rank: Int? = null,
 )
+
+
+@Serializable
+data class PriceResponseDto(
+  val priceUsd: Double,
+  val asOf: String,
+  val attribution: String? = null,
+  val onchainAttribution: String? = null,
+)
+
+@Serializable
+data class SeekerResponseDto(val holdsSgt: Boolean)
+
+@Serializable
+data class QuoteResponseDto(val outAmount: JsonElement? = null, val priceImpactPct: Double? = null)

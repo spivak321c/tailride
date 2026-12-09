@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -58,16 +57,17 @@ import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.tailride.core.Course
 import app.tailride.core.EndReason
 import app.tailride.core.HazardType
 import app.tailride.core.LoadedCourse
 import app.tailride.core.RideResult
+import app.tailride.core.outcomeHeadline
+import app.tailride.core.perfectLandingLabel
+import app.tailride.core.pointCountLabel
 import app.tailride.core.TailrideConstants
 import app.tailride.core.TimeRange
-import app.tailride.core.WalletState
 import app.tailride.data.CourseLoadResult
 import app.tailride.game.RideSession
 import app.tailride.game.RiderSnapshot
@@ -102,15 +102,15 @@ import app.tailride.ui.theme.Yellow
 import app.tailride.ui.theme.assetAccentForKey
 import app.tailride.ui.theme.blendWithMoonNight
 import app.tailride.ui.theme.tabular
-import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
+import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 private const val CHUNK_BINS = 40
-private const val PARTICLE_POOL_SIZE = 28
+private const val PARTICLE_POOL_SIZE = 60
 
 private class TerrainChunk(
   val startX: Float,
@@ -330,6 +330,7 @@ private class RideVisualState {
   var perfectPulseX = 0f
   var perfectPulseY = 0f
   var crashFlashTimer = 0f
+  var crashTumbleTimer = 0f
   var rookieBannerTimer = 0f
   var lastProcessedNormalTick = -1
   var lastProcessedPerfectTick = -1
@@ -361,11 +362,13 @@ private class RideVisualState {
       } else {
         p.x += p.vx * dt
         p.y += p.vy * dt
+        if (p.kind == 3) p.vy += 240f * dt
       }
     }
     if (squashTimer > 0f) squashTimer = (squashTimer - dt).coerceAtLeast(0f)
     if (perfectPulseTimer > 0f) perfectPulseTimer = (perfectPulseTimer - dt).coerceAtLeast(0f)
     if (crashFlashTimer > 0f) crashFlashTimer = (crashFlashTimer - dt).coerceAtLeast(0f)
+    if (crashTumbleTimer > 0f) crashTumbleTimer = (crashTumbleTimer - dt).coerceAtLeast(0f)
     if (rookieBannerTimer > 0f) rookieBannerTimer = (rookieBannerTimer - dt).coerceAtLeast(0f)
   }
 }
@@ -376,15 +379,20 @@ fun RideScreen(
   rangeCode: String,
   rookieAssist: Boolean,
   isMystery: Boolean = false,
-  walletState: WalletState,
+  hasGoldenRiderUnlocked: Boolean,
   loadCourse: suspend (String, TimeRange, Boolean) -> CourseLoadResult,
   onBack: () -> Unit,
   onRideCompleted: (RideResult) -> Unit,
+  onRideAgain: () -> Unit,
+  onRidePersisted: (RideResult) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val range = remember(rangeCode) { TimeRange.fromCode(rangeCode) }
   var retryNonce by remember { mutableIntStateOf(0) }
   var loadResult by remember { mutableStateOf<CourseLoadResult?>(null) }
+
+  // The ride canvas is always dark, even when the app shell is light.
+  app.tailride.ui.theme.DarkSystemBars(enabled = true)
 
   LaunchedEffect(assetKey, range, isMystery, retryNonce) {
     loadResult = loadCourse(assetKey, range, isMystery)
@@ -423,9 +431,11 @@ fun RideScreen(
         RidePlayfield(
           loaded = res.loaded,
           rookieAssist = rookieAssist,
-          isSeekerHolder = (walletState as? WalletState.Connected)?.isSeekerHolder == true,
+          hasGoldenRiderUnlocked = hasGoldenRiderUnlocked,
           onBack = onBack,
+          onRideAgain = onRideAgain,
           onRideCompleted = onRideCompleted,
+          onRidePersisted = onRidePersisted,
           modifier = Modifier.weight(1f).fillMaxWidth(),
         )
       }
@@ -445,20 +455,22 @@ fun RideScreen(
 private fun RidePlayfield(
   loaded: LoadedCourse,
   rookieAssist: Boolean,
-  isSeekerHolder: Boolean,
+  hasGoldenRiderUnlocked: Boolean,
   onBack: () -> Unit,
+  onRideAgain: () -> Unit,
   onRideCompleted: (RideResult) -> Unit,
+  onRidePersisted: (RideResult) -> Unit,
   modifier: Modifier = Modifier,
 ) {
   val course = loaded.course
-  val session = remember(course.courseId, rookieAssist) { RideSession(course, rookieAssist) }
-  val renderCache = remember(course.courseId) { CourseRenderCache(course, session.terrain) }
-  val visualState = remember(course.courseId, rookieAssist) { RideVisualState() }
+  val session = remember(course.courseHash, rookieAssist) { RideSession(course, rookieAssist) }
+  val renderCache = remember(course.courseHash) { CourseRenderCache(course, session.terrain) }
+  val visualState = remember(course.courseHash, rookieAssist) { RideVisualState() }
   val reduceMotion = LocalReduceMotion.current
 
   val accent = assetAccentForKey(loaded.asset.assetKey)
-  val riderBodyColor = if (isSeekerHolder) Lambo else accent
-  val riderSledColor = if (isSeekerHolder) Amber else StarDust3
+  val riderBodyColor = if (hasGoldenRiderUnlocked) Lambo else accent
+  val riderSledColor = if (hasGoldenRiderUnlocked) Amber else StarDust3
 
   var frameTick by remember { mutableIntStateOf(0) }
   var hudProgress by remember { mutableFloatStateOf(0f) }
@@ -466,6 +478,7 @@ private fun RidePlayfield(
   var hudCombo by remember { mutableIntStateOf(1) }
   var hudPoints by remember { mutableIntStateOf(0) }
   var hudBin by remember { mutableIntStateOf(0) }
+  var hudDistance by remember { mutableIntStateOf(0) }
   var hudRookieSaved by remember { mutableStateOf(false) }
   var upcomingHazardLabel by remember { mutableStateOf<String?>(null) }
 
@@ -476,8 +489,6 @@ private fun RidePlayfield(
   var debugGrounded by remember { mutableStateOf(true) }
 
   var finishedResult by remember { mutableStateOf<RideResult?>(null) }
-
-  val dateFormatter = remember { SimpleDateFormat("MMM yyyy", Locale.US) }
 
   // Fixed-timestep 1/120s simulation loop driven by display vsync
   LaunchedEffect(session) {
@@ -571,6 +582,7 @@ private fun RidePlayfield(
         if (session.lastCrashTick != visualState.lastProcessedCrashTick) {
           visualState.lastProcessedCrashTick = session.lastCrashTick
           visualState.crashFlashTimer = 0.25f
+          visualState.crashTumbleTimer = 0.16f
         }
 
         visualState.updateParticles(frameDt)
@@ -584,6 +596,7 @@ private fun RidePlayfield(
           hudCombo = visualState.snapshot.combo
           hudPoints = visualState.snapshot.points
           hudBin = session.terrain.binForX(visualState.snapshot.px)
+          hudDistance = (session.distance / 10f).roundToInt()
           debugTick = session.tick
           debugAngle = session.angleDeg.roundToInt()
           debugGrounded = session.grounded
@@ -615,16 +628,35 @@ private fun RidePlayfield(
 
         if (session.isFinished && finishedResult == null) {
           val reason = session.endReason ?: EndReason.FINISHED
+          if (reason == EndReason.FINISHED && !reduceMotion) {
+            val originX = visualState.snapshot.px
+            val originY = -visualState.snapshot.py - 28f
+            repeat(60) { index ->
+              val angle = (index / 60f) * (2f * Math.PI.toFloat())
+              val spread = 90f + (index % 5) * 28f
+              visualState.spawnParticle(
+                x = originX,
+                y = originY,
+                vx = cos(angle) * spread,
+                vy = sin(angle) * 150f - 150f,
+                life = 1.4f,
+                radius = 3f + (index % 3),
+                kind = 3,
+              )
+            }
+          }
           val endBin =
             if (reason == EndReason.FINISHED) {
               (course.x.size - 1).coerceAtLeast(0)
             } else {
               session.terrain.binForX(visualState.snapshot.px)
             }
-          val riddenStats = Stats.computeRiddenPriceStats(course, endBin)
-          val verdict = Stats.computeVerdict(course, riddenStats, reason)
+          // Pattern and market statistics describe the entire selected chart range.
+          val fullRangeStats = course.stats
+          val verdict = Stats.computeVerdict(course, fullRangeStats, reason)
+          // Hazard progress remains tied to the portion of the course the rider reached.
           val hazardRecap = Stats.computeHazardRecap(course, endBin, reason)
-          finishedResult =
+          val completedRide =
             RideResult(
               rideId = "${course.courseId}_${System.currentTimeMillis()}",
               asset = loaded.asset,
@@ -632,10 +664,10 @@ private fun RidePlayfield(
               rookieAssist = rookieAssist,
               survivalPct = session.survivalPct,
               verdict = verdict,
-              maxDropPct = riddenStats.maxDrawdownPct,
-              riddenReturnPct = riddenStats.returnPct,
-              daysUnderwaterPct = riddenStats.daysUnderwaterPct,
-              bestMovePct = riddenStats.bestBinMovePct,
+              maxDropPct = fullRangeStats.maxDrawdownPct,
+              riddenReturnPct = fullRangeStats.returnPct,
+              daysUnderwaterPct = fullRangeStats.daysUnderwaterPct,
+              bestMovePct = fullRangeStats.bestBinMovePct,
               hazardsCleared = hazardRecap.cleared,
               hazardsTotal = hazardRecap.total,
               hasLiquidityDrops = hazardRecap.hasLiquidityDrops,
@@ -649,8 +681,8 @@ private fun RidePlayfield(
               points = session.points,
               endReason = reason,
               endMessage = session.endMessage,
-              inputHash = session.computeInputHash(),
-              courseHash = course.courseHash,
+              inputHash = session.inputHash,
+              courseHash = session.courseHash,
               completedAtMs = System.currentTimeMillis(),
               isSampleSnapshot = loaded.isSampleSnapshot,
               isSavedSnapshot = loaded.isSavedSnapshot,
@@ -658,7 +690,10 @@ private fun RidePlayfield(
               onchainDataPresent = loaded.onchainDataPresent,
               terrainX = course.x,
               terrainY = course.y,
+              worstFromStartPct = fullRangeStats.worstFromStartPct,
             )
+          onRidePersisted(completedRide)
+          finishedResult = completedRide
         }
       }
     }
@@ -678,13 +713,16 @@ private fun RidePlayfield(
           awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false)
             session.setHeld(true)
-            while (true) {
-              val event = awaitPointerEvent()
-              if (event.changes.none { it.pressed }) {
-                break
+            try {
+              while (true) {
+                val event = awaitPointerEvent()
+                if (event.changes.none { it.pressed }) {
+                  break
+                }
               }
+            } finally {
+              session.setHeld(false)
             }
-            session.setHeld(false)
           }
         }
         .testTag("ride_playfield"),
@@ -725,7 +763,7 @@ private fun RidePlayfield(
           0f
         }
 
-      val riderScreenX = size.width * 0.30f // 35% look-ahead offset from center
+      val riderScreenX = size.width * 0.35f // Rider stays 35% into the viewport for look-ahead
       val riderScreenY = size.height * 0.58f
       val cameraWorldX = rx - (riderScreenX / zoom)
       val cameraWorldY = ryCanvas - (riderScreenY / zoom)
@@ -878,6 +916,22 @@ private fun RidePlayfield(
                 strokeWidth = 3f,
                 cap = StrokeCap.Round,
               )
+            3 -> {
+              val confettiColor =
+                when (i % 6) {
+                  0 -> BrightGreen
+                  1 -> Yellow
+                  2 -> Sky
+                  3 -> Pink
+                  4 -> Purple
+                  else -> Lambo
+                }
+              drawRect(
+                color = confettiColor.copy(alpha = alpha),
+                topLeft = Offset(p.x, p.y),
+                size = Size(p.radius * 1.2f, p.radius * 2.2f),
+              )
+            }
           }
         }
 
@@ -890,7 +944,14 @@ private fun RidePlayfield(
           }
         val sx = 1f + (MotionTokens.LandingSquashX - 1f) * squashAmt
         val sy = 1f + (MotionTokens.LandingSquashY - 1f) * squashAmt
-        val tiltDeg = -visualState.snapshot.angleDeg.coerceIn(-70f, 70f)
+        val tumbleProgress =
+          if (visualState.crashTumbleTimer > 0f) {
+            1f - (visualState.crashTumbleTimer / 0.16f)
+          } else {
+            0f
+          }
+        val tiltDeg =
+          -visualState.snapshot.angleDeg.coerceIn(-70f, 70f) - (tumbleProgress * 135f)
 
         withTransform({
           translate(left = rx, top = ryCanvas - 14f)
@@ -940,10 +1001,7 @@ private fun RidePlayfield(
         )
       }
 
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MoonNight.copy(alpha = 0.86f),
-        border = BorderStroke(1.dp, StarDust7),
+      Row(
         modifier =
           Modifier
             .fillMaxWidth()
@@ -958,82 +1016,95 @@ private fun RidePlayfield(
               }
             }
             .testTag("ride_hud_bar"),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-          Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+        IconButton(
+          onClick = onBack,
+          modifier =
+            Modifier
+              .size(44.dp)
+              .clip(CircleShape)
+              .background(MoonNight.copy(alpha = 0.72f))
+              .testTag("ride_back_button"),
+        ) {
+          Icon(
+            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+            contentDescription = "Exit ride",
+            tint = MoonLight,
+          )
+        }
+
+        val price = course.binPrices.getOrNull(hudBin) ?: course.stats.startPrice
+        val hudTitleSymbol = if (loaded.isMystery) "MYSTERY" else loaded.asset.symbol
+
+        Column(
+          modifier = Modifier.weight(1f),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+          Surface(
+            shape = CircleShape,
+            color = MoonNight.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, StarDust7),
           ) {
-            IconButton(
-              onClick = onBack,
-              modifier = Modifier.size(48.dp).testTag("ride_back_button"),
-            ) {
-              Icon(
-                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                contentDescription = "Exit ride",
-                tint = MoonLight,
-              )
-            }
-
-            val price = course.binPrices.getOrNull(hudBin) ?: course.stats.startPrice
-            val ts = course.binTimestamps.getOrNull(hudBin) ?: 0L
-            val dateText = if (ts > 0L) dateFormatter.format(Date(ts)) else course.range.label
-            val hudTitleSymbol = if (loaded.isMystery) "MYSTERY" else loaded.asset.symbol
-
-            Column(horizontalAlignment = Alignment.Start, modifier = Modifier.weight(1f)) {
-              Text(
-                text = "$hudTitleSymbol · $dateText",
-                style = MaterialTheme.typography.labelMedium,
-                color = StarDust3,
-              )
-              Text(
-                text = formatHudPrice(price),
-                style = MaterialTheme.typography.titleMedium.tabular,
-                color = MoonLight,
-              )
-            }
-
-            Column(horizontalAlignment = Alignment.End) {
-              Text(
-                text = "$hudSpeed u/s",
-                style = MaterialTheme.typography.labelLarge.tabular,
-                color = Sky,
-              )
-              Row(verticalAlignment = Alignment.CenterVertically) {
-                if (hudCombo > 1) {
-                  Surface(
-                    shape = CircleShape,
-                    color = BrightGreen.blendWithMoonNight(0.24f),
-                    border = BorderStroke(1.dp, BrightGreen),
-                    modifier = Modifier.scale(comboScale),
-                  ) {
-                    Text(
-                      text = "x$hudCombo",
-                      style = MaterialTheme.typography.labelSmall.tabular,
-                      color = BrightGreen,
-                      modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
-                  }
-                  Spacer(modifier = Modifier.width(6.dp))
-                }
-                Text(
-                  text = "$hudPoints pts",
-                  style = MaterialTheme.typography.labelMedium.tabular,
-                  color = MoonLight,
-                )
-              }
-            }
+            Text(
+              text = "$hudTitleSymbol  ${course.range.label}",
+              style = MaterialTheme.typography.labelMedium,
+              color = MoonLight,
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            )
           }
-
-          Spacer(modifier = Modifier.height(6.dp))
-
-          // Progress bar with Yellow checkpoint dots
           RideProgressBar(
             progress = hudProgress,
             checkpointFractions = Tuning.CHECKPOINT_FRACTIONS,
-            modifier = Modifier.fillMaxWidth().height(10.dp),
+            modifier = Modifier.fillMaxWidth().height(8.dp),
           )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Text(
+              text = "${(hudProgress * 100).roundToInt()}%",
+              style = MaterialTheme.typography.labelSmall.tabular,
+              color = StarDust3,
+            )
+            Text(
+              text = formatHudPrice(price),
+              style = MaterialTheme.typography.labelSmall.tabular,
+              color = StarDust3,
+            )
+          }
+        }
+
+        Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          Surface(
+            shape = CircleShape,
+            color = MoonNight.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, StarDust7),
+          ) {
+            Text(
+              text = pointCountLabel(hudPoints),
+              style = MaterialTheme.typography.labelSmall.tabular,
+              color = MoonLight,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+          }
+          if (hudCombo > 1) {
+            Surface(
+              shape = CircleShape,
+              color = BrightGreen.blendWithMoonNight(0.24f),
+              border = BorderStroke(1.dp, BrightGreen),
+              modifier = Modifier.scale(comboScale),
+            ) {
+              Text(
+                text = "x$hudCombo",
+                style = MaterialTheme.typography.labelSmall.tabular,
+                color = BrightGreen,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+              )
+            }
+          }
         }
       }
 
@@ -1095,6 +1166,25 @@ private fun RidePlayfield(
       }
     }
 
+    // Big speed and distance readout, bottom-left like the approved demo
+    Column(
+      modifier = Modifier.align(Alignment.BottomStart).padding(start = 18.dp, bottom = 62.dp),
+    ) {
+      Text(
+        text = "$hudSpeed",
+        style = MaterialTheme.typography.displaySmall.tabular,
+        color = MoonLight,
+      )
+      Text("speed", style = MaterialTheme.typography.labelSmall, color = StarDust3)
+      Spacer(modifier = Modifier.height(6.dp))
+      Text(
+        text = "$hudDistance m",
+        style = MaterialTheme.typography.labelMedium.tabular,
+        color = StarDust3,
+      )
+      Text("distance", style = MaterialTheme.typography.labelSmall, color = StarDust3)
+    }
+
     // Bottom hint while riding
     if (finishedResult == null) {
       Surface(
@@ -1104,7 +1194,7 @@ private fun RidePlayfield(
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 16.dp),
       ) {
         Text(
-          text = "Hold to dive · Release to float",
+          text = "Hold to dive, release to float",
           style = MaterialTheme.typography.labelMedium,
           color = StarDust3,
           modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1129,27 +1219,59 @@ private fun RidePlayfield(
           modifier = Modifier.padding(20.dp),
           verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-          Text(
-            text = result.verdict.title,
-            style = MaterialTheme.typography.headlineMedium,
-            color = if (result.endReason == EndReason.FINISHED) BrightGreen else Tongue,
-          )
-          Text(
-            text = result.endMessage ?: result.verdict.summary,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MoonLight,
-          )
-          Text(
-            text = "Survived ${result.survivalPct}% · ${result.points} pts · ${result.perfectLandings} perfect landings",
-            style = MaterialTheme.typography.labelMedium.tabular,
-            color = StarDust3,
-          )
-          Spacer(modifier = Modifier.height(4.dp))
-          TailrideButton(
-            text = "See ride report",
-            onClick = { onRideCompleted(result) },
-            testTag = "ride_view_report_button",
-          )
+          if (result.survivalPct < 3) {
+            Text(
+              text = "That one ended at the start. Try again.",
+              style = MaterialTheme.typography.headlineSmall,
+              color = MoonLight,
+            )
+            TailrideButton(
+              text = "Ride again",
+              onClick = onRideAgain,
+              testTag = "ride_again_after_early_end_button",
+            )
+          } else {
+            if (reduceMotion && result.endReason == EndReason.FINISHED) {
+            Surface(
+              shape = CircleShape,
+              color = GeckoGreen.blendWithMoonNight(0.24f),
+              border = BorderStroke(1.dp, GeckoGreen),
+            ) {
+              Text(
+                text = "Ride complete",
+                style = MaterialTheme.typography.labelMedium,
+                color = MoonLight,
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+              )
+            }
+          }
+            Text(
+              text = result.outcomeHeadline(),
+              style = MaterialTheme.typography.headlineMedium,
+              color = if (result.endReason == EndReason.FINISHED) BrightGreen else Tongue,
+            )
+            Text(
+              text = result.verdict.title,
+              style = MaterialTheme.typography.labelLarge,
+              color = StarDust3,
+            )
+            Text(
+              text = result.endMessage ?: result.verdict.summary,
+              style = MaterialTheme.typography.bodyMedium,
+              color = MoonLight,
+            )
+            Text(
+              text = "You rode ${result.survivalPct}% of it. ${pointCountLabel(result.points)}. ${perfectLandingLabel(result.perfectLandings)}.",
+              style = MaterialTheme.typography.labelMedium.tabular,
+              color = StarDust3,
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            TailrideButton(
+              text = "See ride report",
+              onClick = { onRideCompleted(result) },
+              testTag = "ride_view_report_button",
+            )
+          }
         }
       }
     }

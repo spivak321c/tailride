@@ -125,6 +125,7 @@ data class PriceStats(
   val worstBinMovePct: Double,
   val bestBinMovePct: Double,
   val liquidityChangePct: Double? = null,
+  val worstFromStartPct: Double = 0.0,
 )
 
 data class Course(
@@ -210,6 +211,7 @@ data class DailyChallenge(
   val mystery: Boolean,
   val range: TimeRange,
   val asset: AssetRef,
+  val courseHash: String = "",
 )
 
 data class LeaderboardEntry(
@@ -219,6 +221,7 @@ data class LeaderboardEntry(
   val points: Int,
   val verdict: String,
   val sealedAt: String? = null,
+  val isGoldenRider: Boolean = false,
 )
 
 enum class RideVerdict(val title: String, val summary: String) {
@@ -266,6 +269,9 @@ data class RideResult(
   val onchainDataPresent: Boolean = false,
   val terrainX: FloatArray = FloatArray(0),
   val terrainY: FloatArray = FloatArray(0),
+  val worstFromStartPct: Double? = null,
+  // False only for history rows saved before market statistics were switched to the full range.
+  val fullRangeStats: Boolean = true,
 )
 
 sealed interface WalletState {
@@ -277,7 +283,6 @@ sealed interface WalletState {
     val address: String,
     val label: String? = null,
     val isSeekerHolder: Boolean = false,
-    val cluster: String = "solana:devnet",
   ) : WalletState {
     val shortAddress: String
       get() =

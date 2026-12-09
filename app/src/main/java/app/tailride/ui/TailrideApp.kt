@@ -33,7 +33,11 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -48,25 +52,23 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.tailride.core.TimeRange
-import app.tailride.ui.components.WalletNotInstalledDialog
+import app.tailride.wallet.DevnetAirdropResult
+import app.tailride.core.WalletState
+import app.tailride.ui.components.WalletNotInstalledSheet
+import app.tailride.ui.components.WalletSheet
 import app.tailride.ui.screens.AboutScreen
 import app.tailride.ui.screens.GarageScreen
 import app.tailride.ui.screens.HomeScreen
 import app.tailride.ui.screens.MyRidesScreen
 import app.tailride.ui.screens.ReportScreen
 import app.tailride.ui.screens.RideScreen
-import app.tailride.ui.theme.GeckoGreen
 import app.tailride.ui.theme.LocalReduceMotion
-import app.tailride.ui.theme.MoonLight
-import app.tailride.ui.theme.MoonNight
 import app.tailride.ui.theme.MotionTokens
-import app.tailride.ui.theme.StarDust3
-import app.tailride.ui.theme.StarDust7
-import app.tailride.ui.theme.StarDust9
-import app.tailride.ui.theme.blendWithMoonNight
+import app.tailride.ui.theme.TailColors
 import app.tailride.ui.theme.rememberEffectiveReduceMotion
 import com.example.R
 import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
 
 object TailrideRoutes {
   const val HOME = "home"
@@ -132,12 +134,49 @@ fun TailrideApp(viewModel: MainViewModel) {
   val walletState by viewModel.walletState.collectAsStateWithLifecycle()
   val rookieAssist by viewModel.rookieAssist.collectAsStateWithLifecycle()
   val reduceMotionPref by viewModel.reduceMotionEnabled.collectAsStateWithLifecycle()
+  val appearance by viewModel.appearance.collectAsStateWithLifecycle()
   val rideHistory by viewModel.rideHistory.collectAsStateWithLifecycle()
+  val paperPositions by viewModel.paperPositions.collectAsStateWithLifecycle()
+  val dailyStreak by viewModel.dailyStreak.collectAsStateWithLifecycle()
   val effectiveReduceMotion = rememberEffectiveReduceMotion(reduceMotionPref)
   val navController = rememberNavController()
   val navBackStackEntry by navController.currentBackStackEntryAsState()
   val currentRoute = navBackStackEntry?.destination?.route
   val snackbarHostState = remember { SnackbarHostState() }
+  var showWalletSheet by remember { mutableStateOf(false) }
+  val connectedWalletState = walletState as? WalletState.Connected
+  var walletBalanceLamports by remember(connectedWalletState?.address) { mutableStateOf<Long?>(null) }
+  var walletBalanceLoading by remember { mutableStateOf(false) }
+  var walletAirdropping by remember { mutableStateOf(false) }
+  var walletAirdropMessage by remember { mutableStateOf<String?>(null) }
+  var walletAirdropFailed by remember { mutableStateOf(false) }
+  val walletScope = rememberCoroutineScope()
+
+  LaunchedEffect(showWalletSheet, connectedWalletState?.address) {
+    val connected = connectedWalletState
+    if (showWalletSheet && connected != null) {
+      walletBalanceLoading = true
+      try {
+        walletBalanceLamports = viewModel.getDevnetBalanceLamports(connected.address)
+      } catch (cancelled: kotlinx.coroutines.CancellationException) {
+        throw cancelled
+      } catch (_: Throwable) {
+        walletBalanceLamports = null
+      } finally {
+        walletBalanceLoading = false
+      }
+    }
+  }
+  val hasGoldenRiderUnlocked =
+    (walletState as? WalletState.Connected)?.isSeekerHolder == true ||
+      rideHistory.count { it.sealedSignature != null } >= 5
+  val handleWalletClick = {
+    if (walletState is WalletState.Connected) {
+      showWalletSheet = true
+    } else {
+      viewModel.onWalletChipClick()
+    }
+  }
 
   LaunchedEffect(uiState.walletMessage) {
     uiState.walletMessage?.let { msg ->
@@ -155,15 +194,16 @@ fun TailrideApp(viewModel: MainViewModel) {
 
   CompositionLocalProvider(LocalReduceMotion provides effectiveReduceMotion) {
     Scaffold(
-      containerColor = MoonNight,
+      containerColor = TailColors.background,
       contentWindowInsets = WindowInsets.safeDrawing,
       snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
       bottomBar = {
         if (showBottomBar) {
-          Column(modifier = Modifier.background(StarDust9)) {
-            HorizontalDivider(thickness = 1.dp, color = StarDust7)
+          Column(modifier = Modifier.background(TailColors.background)) {
+            HorizontalDivider(thickness = 1.dp, color = TailColors.outline)
             NavigationBar(
-              containerColor = StarDust9,
+              containerColor = TailColors.background,
+              contentColor = TailColors.textPrimary,
               tonalElevation = 0.dp,
             ) {
               TopLevelTabs.forEach { tab ->
@@ -195,11 +235,11 @@ fun TailrideApp(viewModel: MainViewModel) {
                   },
                   colors =
                     NavigationBarItemDefaults.colors(
-                      selectedIconColor = GeckoGreen,
-                      selectedTextColor = MoonLight,
-                      indicatorColor = GeckoGreen.blendWithMoonNight(0.12f),
-                      unselectedIconColor = StarDust3,
-                      unselectedTextColor = StarDust3,
+                      selectedIconColor = TailColors.primary,
+                      selectedTextColor = TailColors.primary,
+                      indicatorColor = Color.Transparent,
+                      unselectedIconColor = TailColors.textTertiary,
+                      unselectedTextColor = TailColors.textTertiary,
                     ),
                   modifier = Modifier.testTag(tab.testTag),
                 )
@@ -249,11 +289,13 @@ fun TailrideApp(viewModel: MainViewModel) {
         composable(TailrideRoutes.HOME) {
           HomeScreen(
             uiState = uiState,
+            dailyStreakCount = dailyStreak.count,
             walletState = walletState,
+            hasGoldenRiderUnlocked = hasGoldenRiderUnlocked,
             onSearchQueryChanged = viewModel::onSearchQueryChanged,
             onRetrySearch = viewModel::retrySearch,
             onRetryHome = viewModel::loadHome,
-            onWalletClick = viewModel::onWalletChipClick,
+            onWalletClick = handleWalletClick,
             onDailyClick = { key, range, mystery ->
               navController.navigate(TailrideRoutes.garage(key, range.code, mystery))
             },
@@ -289,9 +331,10 @@ fun TailrideApp(viewModel: MainViewModel) {
             rookieAssist = rookieAssist,
             onRookieAssistChanged = viewModel::setRookieAssist,
             walletState = walletState,
+            hasGoldenRiderUnlocked = hasGoldenRiderUnlocked,
             loadCourse = viewModel::loadCourse,
             onBack = { navController.popBackStack() },
-            onWalletClick = viewModel::onWalletChipClick,
+            onWalletClick = handleWalletClick,
             onStartRide = { key, range, assistEnabled, isMysteryMode ->
               navController.navigate(
                 TailrideRoutes.ride(key, range.code, assistEnabled, isMysteryMode),
@@ -325,11 +368,17 @@ fun TailrideApp(viewModel: MainViewModel) {
             rangeCode = range,
             rookieAssist = assistEnabled,
             isMystery = mystery,
-            walletState = walletState,
+            hasGoldenRiderUnlocked = hasGoldenRiderUnlocked,
             loadCourse = viewModel::loadCourse,
             onBack = { navController.popBackStack() },
+            onRideAgain = {
+              navController.navigate(TailrideRoutes.ride(assetKey, range, assistEnabled, mystery)) {
+                popUpTo(TailrideRoutes.RIDE) { inclusive = true }
+                launchSingleTop = true
+              }
+            },
+            onRidePersisted = viewModel::recordCompletedRide,
             onRideCompleted = { result ->
-              viewModel.recordCompletedRide(result)
               navController.navigate(TailrideRoutes.report(result.rideId)) {
                 popUpTo(TailrideRoutes.RIDE) { inclusive = true }
               }
@@ -345,6 +394,13 @@ fun TailrideApp(viewModel: MainViewModel) {
           ReportScreen(
             rideId = rideId,
             loadRideResult = viewModel::loadRideResult,
+            walletState = walletState,
+            onConnectWallet = handleWalletClick,
+            onSealRide = viewModel::sealRide,
+            onLoadLeaderboard = viewModel::loadLeaderboard,
+            onLoadPaperBuyPrice = viewModel::loadPaperBuyPrice,
+            onPaperBuy = viewModel::buyPaperPosition,
+            hasGoldenRiderUnlocked = hasGoldenRiderUnlocked,
             onRideAgain = { key, rangeCode, assistEnabled ->
               navController.navigate(TailrideRoutes.ride(key, rangeCode, assistEnabled)) {
                 popUpTo(TailrideRoutes.REPORT) { inclusive = true }
@@ -359,6 +415,8 @@ fun TailrideApp(viewModel: MainViewModel) {
         composable(TailrideRoutes.MY_RIDES) {
           MyRidesScreen(
             rides = rideHistory,
+            paperPositions = paperPositions,
+            onRefreshPaperPositions = viewModel::refreshPaperPositions,
             onRideClick = { rideId ->
               navController.navigate(TailrideRoutes.report(rideId))
             },
@@ -378,13 +436,84 @@ fun TailrideApp(viewModel: MainViewModel) {
           AboutScreen(
             reduceMotionEnabled = reduceMotionPref,
             onReduceMotionChanged = viewModel::setReduceMotion,
+            appearance = appearance,
+            onAppearanceChanged = viewModel::setAppearance,
           )
         }
       }
     }
 
+    if (connectedWalletState != null && showWalletSheet) {
+      WalletSheet(
+        walletState = connectedWalletState,
+        balanceLamports = walletBalanceLamports,
+        isBalanceLoading = walletBalanceLoading,
+        isAirdropping = walletAirdropping,
+        airdropMessage = walletAirdropMessage,
+        airdropFailed = walletAirdropFailed,
+        onRefreshBalance = {
+          walletScope.launch {
+            walletBalanceLoading = true
+            try {
+              walletBalanceLamports = viewModel.getDevnetBalanceLamports(connectedWalletState.address)
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+              throw cancelled
+            } catch (_: Throwable) {
+              walletBalanceLamports = null
+            } finally {
+              walletBalanceLoading = false
+            }
+          }
+        },
+        onGetDevnetSol = {
+          walletScope.launch {
+            walletAirdropping = true
+            walletAirdropMessage = null
+            walletAirdropFailed = false
+            try {
+              when (val result = viewModel.requestDevnetAirdrop()) {
+                DevnetAirdropResult.Confirmed -> {
+                  walletAirdropMessage = "1 SOL airdrop confirmed on Devnet."
+                  walletBalanceLoading = true
+                  try {
+                    walletBalanceLamports = viewModel.getDevnetBalanceLamports(connectedWalletState.address)
+                  } finally {
+                    walletBalanceLoading = false
+                  }
+                }
+                is DevnetAirdropResult.Failed -> {
+                  walletAirdropMessage = result.message
+                  walletAirdropFailed = true
+                }
+              }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+              throw cancelled
+            } catch (error: Throwable) {
+              walletAirdropMessage =
+                error.message ?: "Could not request Devnet SOL. Use the Solana faucet below."
+              walletAirdropFailed = true
+            } finally {
+              walletAirdropping = false
+              walletBalanceLoading = false
+            }
+          }
+        },
+        onDismiss = { showWalletSheet = false },
+        onDisconnect = {
+          showWalletSheet = false
+          viewModel.disconnectWallet()
+        },
+      )
+    }
+
     if (uiState.showWalletNotInstalledDialog) {
-      WalletNotInstalledDialog(onDismiss = viewModel::dismissWalletDialog)
+      WalletNotInstalledSheet(
+        onDismiss = viewModel::dismissWalletDialog,
+        onRetry = {
+          viewModel.dismissWalletDialog()
+          viewModel.onWalletChipClick()
+        },
+      )
     }
   }
 }

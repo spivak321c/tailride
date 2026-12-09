@@ -2,6 +2,7 @@ import com.google.gms.googleservices.GoogleServicesPlugin.MissingGoogleServicesS
 
 plugins {
   alias(libs.plugins.android.application)
+  alias(libs.plugins.kotlin.android)
   alias(libs.plugins.kotlin.compose)
   alias(libs.plugins.kotlin.serialization)
   alias(libs.plugins.google.devtools.ksp)
@@ -11,7 +12,7 @@ plugins {
 
 android {
   namespace = "com.example"
-  compileSdk { version = release(36) { minorApiLevel = 1 } }
+  compileSdk = 36
 
   defaultConfig {
     applicationId = "com.aistudio.tailride.kxmpzq"
@@ -23,9 +24,10 @@ android {
     val proxyBaseUrl =
       providers
         .gradleProperty("TAILRIDE_PROXY_BASE_URL")
-        .orElse("https://api.tailride.example.com")
+        .orElse("https://tailride-proxy.simonlevi453.workers.dev")
         .get()
     buildConfigField("String", "PROXY_BASE_URL", "\"$proxyBaseUrl\"")
+    buildConfigField("String", "SOLANA_RPC_URL", "\"https://api.devnet.solana.com\"")
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 
@@ -51,7 +53,6 @@ android {
     release {
       isCrunchPngs = false
       isMinifyEnabled = false
-      buildConfigField("boolean", "PREVIEW_WALLET", "false")
       buildConfigField("boolean", "USE_FIXTURES", "false")
       proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
@@ -65,13 +66,6 @@ android {
           .orElse("false")
           .get()
           .toBoolean()
-      val previewWallet =
-        providers
-          .gradleProperty("TAILRIDE_PREVIEW_WALLET")
-          .orElse("false")
-          .get()
-          .toBoolean()
-      buildConfigField("boolean", "PREVIEW_WALLET", previewWallet.toString())
       buildConfigField("boolean", "USE_FIXTURES", useFixtures.toString())
       // Do not remove or modify this signingConfig assignment. It is necessary for Android apps in
       // AI Studio.
@@ -90,6 +84,12 @@ android {
   dependenciesInfo {
     includeInApk = false
     includeInBundle = true
+  }
+}
+
+kotlin {
+  compilerOptions {
+    jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_11)
   }
 }
 
@@ -154,6 +154,7 @@ dependencies {
   // implementation(libs.retrofit)
   implementation(libs.solana.mwa.clientlib.ktx)
   implementation(libs.solana.rpc.core)
+  implementation(libs.solana.rpc.solana)
   implementation(libs.solana.web3)
   testImplementation(libs.androidx.compose.ui.test.junit4)
   testImplementation(libs.androidx.core)

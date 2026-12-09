@@ -4,6 +4,7 @@ import app.tailride.core.Course
 import app.tailride.core.EndReason
 import java.security.MessageDigest
 import java.util.Locale
+import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -95,11 +96,16 @@ class RideSession(
       speed = Tuning.START_SPEED
     }
     prevSnapshot.copyFrom(currSnapshot)
-    _inputLog += InputEvent(tick = 0, held = false)
   }
 
   val tick: Int
     get() = currSnapshot.tick
+
+  val inputHash: String
+    get() = computeInputHash()
+
+  val courseHash: String
+    get() = course.courseHash
 
   val speed: Float
     get() = currSnapshot.speed
@@ -224,10 +230,40 @@ class RideSession(
       return
     }
 
-    // Check stall (speed < MIN_SPEED for STALL_SECONDS)
-    if (currSnapshot.speed < Tuning.MIN_SPEED && currSnapshot.grounded) {
+    // Keep the opening section playable: a slow start must never end the ride.
+    val progress =
+      if (terrain.maxX > 0f) (currSnapshot.px / terrain.maxX).coerceIn(0f, 1f) else 0f
+    val currentBin = terrain.binForX(currSnapshot.px)
+    val slopeDegrees = abs(Physics.radToDeg(terrain.tangentAngleRadAt(currSnapshot.px)))
+    val isMud = terrain.isMudBin.getOrNull(currentBin) == true
+    val isFlat = slopeDegrees <= Tuning.FLAT_SLOPE_THRESHOLD_DEG
+
+    // Gentle ground assistance offsets friction on sticky mud, nearly flat terrain,
+    // and the protected opening section so a steep start can never trap the ride.
+    val inOpening = progress < Tuning.STALL_PROTECTION_PROGRESS
+    if (currSnapshot.grounded && currSnapshot.speed < Tuning.MIN_SPEED && (isMud || isFlat || inOpening)) {
+      val tangent = terrain.tangentAngleRadAt(currSnapshot.px)
+      val targetSpeed = Tuning.MIN_SPEED + Tuning.AUTO_PUSH_SPEED_MARGIN
+      val pushedSpeed =
+        if (inOpening) {
+          // Hold the floor outright: on a steep climb gravity cancels an acceleration ramp.
+          targetSpeed.coerceAtLeast(currSnapshot.speed)
+        } else {
+          (currSnapshot.speed + Tuning.AUTO_PUSH_ACCELERATION * Tuning.FIXED_DT)
+            .coerceAtMost(targetSpeed)
+        }
+      currSnapshot.vx = pushedSpeed * cos(tangent)
+      currSnapshot.vy = pushedSpeed * sin(tangent)
+      currSnapshot.angleDeg = Physics.radToDeg(tangent)
+      currSnapshot.speed = pushedSpeed
+    }
+
+    if (progress < Tuning.STALL_PROTECTION_PROGRESS) {
+      stallTimerSeconds = 0f
+    } else if (currSnapshot.speed < Tuning.MIN_SPEED) {
       stallTimerSeconds += Tuning.FIXED_DT
-      if (stallTimerSeconds >= Tuning.STALL_SECONDS) {
+      val stallLimit = if (rookieAssist) Tuning.ROOKIE_STALL_SECONDS else Tuning.STALL_SECONDS
+      if (stallTimerSeconds >= stallLimit) {
         isFinished = true
         endReason = EndReason.STALL
         endMessage = Tuning.STALL_MESSAGE
@@ -268,8 +304,7 @@ class RideSession(
   }
 
   fun computeInputHash(): String {
-    val sb = StringBuilder(course.courseHash.length + _inputLog.size * 10 + 4)
-    sb.append(course.courseHash).append('|')
+    val sb = StringBuilder(_inputLog.size * 10)
     for (i in _inputLog.indices) {
       if (i > 0) sb.append(',')
       val ev = _inputLog[i]

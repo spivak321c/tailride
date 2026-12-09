@@ -2,6 +2,7 @@ package app.tailride.ui.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -23,7 +25,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.AccountBalanceWallet
 import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.HourglassTop
@@ -31,13 +32,17 @@ import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.SearchOff
 import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.PlainTooltip
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -49,13 +54,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -72,18 +84,15 @@ import app.tailride.ui.theme.GeckoGreen
 import app.tailride.ui.theme.JetBrainsMonoFontFamily
 import app.tailride.ui.theme.Lambo
 import app.tailride.ui.theme.LocalReduceMotion
-import app.tailride.ui.theme.MoonLight
-import app.tailride.ui.theme.MoonNight
 import app.tailride.ui.theme.MotionTokens
+import app.tailride.ui.theme.TailColors
 import app.tailride.ui.theme.Sky
-import app.tailride.ui.theme.StarDust3
-import app.tailride.ui.theme.StarDust7
-import app.tailride.ui.theme.StarDust8
-import app.tailride.ui.theme.StarDust9
 import app.tailride.ui.theme.Tongue
-import app.tailride.ui.theme.blendWithMoonNight
 import app.tailride.ui.theme.tabular
 import com.example.R
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 @Composable
 fun TailrideButton(
@@ -107,20 +116,20 @@ fun TailrideButton(
     onClick = onClick,
     enabled = enabled,
     interactionSource = interactionSource,
-    shape = RoundedCornerShape(16.dp),
-    elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
+    shape = RoundedCornerShape(18.dp),
+    elevation = ButtonDefaults.buttonElevation(6.dp, 1.dp, 6.dp, 7.dp, 0.dp),
     colors =
       ButtonDefaults.buttonColors(
-        containerColor = GeckoGreen,
-        contentColor = MoonNight,
-        disabledContainerColor = StarDust8,
-        disabledContentColor = StarDust3,
+        containerColor = TailColors.primary,
+        contentColor = TailColors.onPrimary,
+        disabledContainerColor = TailColors.surfaceAlt,
+        disabledContentColor = TailColors.textSecondary,
       ),
     contentPadding = PaddingValues(horizontal = 24.dp),
     modifier =
       modifier
         .fillMaxWidth()
-        .height(56.dp)
+        .height(60.dp)
         .scale(scale)
         .testTag(testTag),
   ) {
@@ -133,6 +142,7 @@ fun TailrideButton(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RiskChip(
   data: RiskChipData,
@@ -145,40 +155,57 @@ fun RiskChip(
       RiskTone.CAUTION -> Lambo
       RiskTone.DANGER -> Tongue
     }
-  val fill = accent.blendWithMoonNight(0.12f)
-  val border = accent.blendWithMoonNight(0.40f)
+  val fill = accent.copy(alpha = 0.12f)
+  val border = accent.copy(alpha = 0.40f)
 
-  Surface(
-    shape = CircleShape,
-    color = fill,
-    border = BorderStroke(1.dp, border),
-    tonalElevation = 0.dp,
-    shadowElevation = 0.dp,
-    modifier = modifier.defaultMinSize(minHeight = 48.dp),
-  ) {
-    Row(
-      verticalAlignment = Alignment.CenterVertically,
-      modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-    ) {
-      Box(
-        modifier = Modifier.size(8.dp).clip(CircleShape).background(accent),
-      )
-      Spacer(modifier = Modifier.width(8.dp))
-      Column {
-        Text(
-          text = data.title,
-          style = MaterialTheme.typography.labelMedium.tabular,
-          color = MoonLight,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
-        if (!data.subtitle.isNullOrBlank()) {
+  TooltipBox(
+    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+    tooltip = {
+      if (!data.subtitle.isNullOrBlank()) {
+        PlainTooltip {
           Text(
             text = data.subtitle,
             style = MaterialTheme.typography.bodySmall,
-            color = StarDust3,
             maxLines = 2,
             overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
+    },
+    state = rememberTooltipState(),
+    modifier = modifier,
+  ) {
+    Surface(
+      shape = CircleShape,
+      color = fill,
+      border = BorderStroke(1.dp, border),
+      tonalElevation = 0.dp,
+      shadowElevation = 0.dp,
+      modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+      ) {
+        Box(
+          modifier = Modifier.size(8.dp).clip(CircleShape).background(accent),
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+          text = data.title,
+          style = MaterialTheme.typography.labelMedium.tabular,
+          color = TailColors.textPrimary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+          modifier = Modifier.weight(1f, fill = false),
+        )
+        if (!data.subtitle.isNullOrBlank()) {
+          Spacer(modifier = Modifier.width(6.dp))
+          Icon(
+            imageVector = Icons.Rounded.Info,
+            contentDescription = "More information: ${data.subtitle}",
+            tint = TailColors.textSecondary,
+            modifier = Modifier.size(14.dp),
           )
         }
       }
@@ -192,24 +219,16 @@ fun StatCard(
   value: String,
   modifier: Modifier = Modifier,
   supporting: String? = null,
-  valueColor: Color = MoonLight,
+  valueColor: Color = TailColors.textPrimary,
 ) {
-  Surface(
-    shape = RoundedCornerShape(16.dp),
-    color = StarDust9,
-    border = BorderStroke(1.dp, StarDust7),
-    tonalElevation = 0.dp,
-    shadowElevation = 0.dp,
-    modifier = modifier,
+  Column(
+    modifier = modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+    verticalArrangement = Arrangement.spacedBy(4.dp),
   ) {
-    Column(
-      modifier = Modifier.padding(16.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
       Text(
         text = label,
         style = MaterialTheme.typography.bodySmall,
-        color = StarDust3,
+        color = TailColors.textSecondary,
         maxLines = 1,
         overflow = TextOverflow.Ellipsis,
       )
@@ -224,12 +243,11 @@ fun StatCard(
         Text(
           text = supporting,
           style = MaterialTheme.typography.bodySmall,
-          color = StarDust3,
+          color = TailColors.textSecondary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
       }
-    }
   }
 }
 
@@ -241,16 +259,16 @@ fun SampleSnapshotBanner(
 ) {
   val text =
     when {
-      isSavedSnapshot && !dateLabel.isNullOrBlank() -> "Saved snapshot from $dateLabel"
-      isSavedSnapshot -> "Saved snapshot from cache"
-      !dateLabel.isNullOrBlank() -> "Sample snapshot · $dateLabel (dev fixture)"
+      isSavedSnapshot && !dateLabel.isNullOrBlank() -> "Saved track from ${friendlySnapshotDate(dateLabel)}"
+      isSavedSnapshot -> "Saved track ready offline"
+      !dateLabel.isNullOrBlank() -> "Sample track from ${friendlySnapshotDate(dateLabel)}"
       else -> stringResource(R.string.sample_snapshot_banner)
     }
 
   Surface(
     shape = RoundedCornerShape(12.dp),
-    color = Sky.blendWithMoonNight(0.12f),
-    border = BorderStroke(1.dp, Sky.blendWithMoonNight(0.40f)),
+    color = Sky.copy(alpha = 0.12f),
+    border = BorderStroke(1.dp, Sky.copy(alpha = 0.40f)),
     tonalElevation = 0.dp,
     shadowElevation = 0.dp,
     modifier = modifier.fillMaxWidth().testTag("sample_snapshot_banner"),
@@ -269,7 +287,7 @@ fun SampleSnapshotBanner(
       Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
-        color = MoonLight,
+        color = TailColors.textPrimary,
       )
     }
   }
@@ -289,14 +307,14 @@ fun AssetLogoAvatar(
         Modifier
           .size(size)
           .clip(CircleShape)
-          .background(accent.blendWithMoonNight(0.24f))
-          .border(1.dp, accent.blendWithMoonNight(0.45f), CircleShape),
+          .background(accent.copy(alpha = 0.24f))
+          .border(1.dp, accent.copy(alpha = 0.45f), CircleShape),
       contentAlignment = Alignment.Center,
     ) {
       Text(
         text = symbol.take(2).ifBlank { "?" },
         style = MaterialTheme.typography.labelMedium,
-        color = MoonLight,
+        color = TailColors.textPrimary,
       )
     }
   }
@@ -319,8 +337,8 @@ fun AssetLogoAvatar(
         modifier
           .size(size)
           .clip(CircleShape)
-          .background(StarDust8)
-          .border(1.dp, StarDust7, CircleShape),
+          .background(TailColors.surfaceAlt)
+          .border(1.dp, TailColors.outline, CircleShape),
     )
   }
 }
@@ -339,14 +357,14 @@ fun TransportStateCard(
         Quad(
           Icons.Rounded.CloudOff,
           "You appear to be offline",
-          "Check your connection and try again, or open a previously cached track.",
+          "Check your connection and try again, or ride a track you saved earlier.",
           Sky,
         )
       is RemoteState.RateLimited ->
         Quad(
           Icons.Rounded.HourglassTop,
           "Too many requests right now",
-          "The price proxy asked us to slow down for a moment.",
+          "The data service is taking a breather. Try again in a moment.",
           Lambo,
         )
       is RemoteState.ServerError ->
@@ -361,7 +379,7 @@ fun TransportStateCard(
           Icons.Rounded.SearchOff,
           "Nothing found",
           emptyMessage,
-          StarDust3,
+          TailColors.textSecondary,
         )
       else -> return
     }
@@ -388,28 +406,28 @@ fun CourseErrorCard(
         Quad(
           Icons.Rounded.CloudOff,
           "Offline and no saved snapshot",
-          "Reconnect to fetch this track's candles. Future tracks you open are cached for offline play.",
+          "Reconnect to bring this track back, or choose one you've saved for offline play.",
           Sky,
         )
       is CourseLoadResult.RateLimited ->
         Quad(
           Icons.Rounded.HourglassTop,
-          "Rate limited",
-          "Please wait a few seconds and tap Retry.",
+          "One moment",
+          "This track data is busy. Give it a moment, then try again.",
           Lambo,
         )
       is CourseLoadResult.Empty ->
         Quad(
           Icons.Rounded.SearchOff,
           "Not enough price history",
-          "This asset needs at least 30 valid candles in the selected range.",
-          StarDust3,
+          "There isn't enough price history to build a ride yet.",
+          TailColors.textSecondary,
         )
       is CourseLoadResult.ServerError ->
         Quad(
           Icons.Rounded.WarningAmber,
           "Could not load track",
-          result.message,
+          "Something went wrong while building this track. Try again in a moment.",
           Tongue,
         )
       is CourseLoadResult.Success -> return
@@ -425,6 +443,20 @@ fun CourseErrorCard(
   )
 }
 
+private fun friendlySnapshotDate(raw: String): String {
+  val candidate = raw.take(10)
+  if (candidate.length != 10 || candidate[4] != '-' || candidate[7] != '-') return raw
+  val parsed = runCatching {
+    SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+      isLenient = false
+      timeZone = TimeZone.getTimeZone("UTC")
+    }.parse(candidate)
+  }.getOrNull() ?: return raw
+  return SimpleDateFormat("MMM d, yyyy", Locale.US).apply {
+    timeZone = TimeZone.getTimeZone("UTC")
+  }.format(parsed)
+}
+
 private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
 
 @Composable
@@ -438,8 +470,8 @@ private fun TransportErrorBannerContent(
 ) {
   Surface(
     shape = RoundedCornerShape(16.dp),
-    color = StarDust9,
-    border = BorderStroke(1.dp, StarDust7),
+    color = TailColors.surface,
+    border = BorderStroke(1.dp, TailColors.outline),
     modifier = modifier.fillMaxWidth(),
   ) {
     Column(
@@ -459,19 +491,19 @@ private fun TransportErrorBannerContent(
         Text(
           text = title,
           style = MaterialTheme.typography.titleSmall,
-          color = MoonLight,
+          color = TailColors.textPrimary,
         )
       }
       Text(
         text = body,
         style = MaterialTheme.typography.bodySmall,
-        color = StarDust3,
+        color = TailColors.textSecondary,
       )
       OutlinedButton(
         onClick = onRetry,
         shape = CircleShape,
-        border = BorderStroke(1.dp, GeckoGreen),
-        colors = ButtonDefaults.outlinedButtonColors(contentColor = GeckoGreen),
+        border = BorderStroke(1.dp, Sky),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = Sky),
         modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("retry_button"),
       ) {
         Icon(
@@ -494,75 +526,31 @@ fun AttributionFooter(
   onchainAttributionText: String = stringResource(R.string.attribution_geckoterminal),
 ) {
   val uriHandler = LocalUriHandler.current
-
-  Column(
-    modifier = modifier.fillMaxWidth().background(MoonNight).testTag("attribution_footer"),
+  Row(
+    modifier = modifier.fillMaxWidth().background(TailColors.background).padding(horizontal = 16.dp).testTag("attribution_footer"),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(14.dp),
   ) {
-    HorizontalDivider(thickness = 1.dp, color = StarDust7)
-    Column(
-      modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-      verticalArrangement = Arrangement.spacedBy(4.dp),
+    Row(
+      modifier = Modifier.defaultMinSize(minHeight = 48.dp).clip(RoundedCornerShape(10.dp))
+        .clickable { uriHandler.openUri(TailrideConstants.COINGECKO_ATTRIBUTION_URL) }
+        .padding(horizontal = 4.dp, vertical = 8.dp).testTag("coingecko_attribution_link"),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
+      Image(painter = painterResource(R.drawable.cg_logo), contentDescription = attributionText, modifier = Modifier.size(14.dp))
+      Text("CoinGecko", style = MaterialTheme.typography.labelSmall, color = TailColors.textSecondary)
+    }
+    if (showGeckoTerminal) {
       Row(
+        modifier = Modifier.defaultMinSize(minHeight = 48.dp).clip(RoundedCornerShape(10.dp))
+          .clickable { uriHandler.openUri(TailrideConstants.GECKOTERMINAL_ATTRIBUTION_URL) }
+          .padding(horizontal = 4.dp, vertical = 8.dp).testTag("geckoterminal_attribution_link"),
         verticalAlignment = Alignment.CenterVertically,
-        modifier =
-          Modifier
-            .defaultMinSize(minHeight = 48.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { uriHandler.openUri(TailrideConstants.COINGECKO_ATTRIBUTION_URL) }
-            .padding(horizontal = 4.dp)
-            .testTag("coingecko_attribution_link"),
+        horizontalArrangement = Arrangement.spacedBy(7.dp),
       ) {
-        Image(
-          painter = painterResource(R.drawable.cg_logo),
-          contentDescription = "CoinGecko logo",
-          modifier = Modifier.size(20.dp),
-        )
-        Spacer(modifier = Modifier.width(8.dp))
-        Text(
-          text = attributionText,
-          style = MaterialTheme.typography.bodySmall,
-          color = StarDust3,
-        )
-        Spacer(modifier = Modifier.width(4.dp))
-        Icon(
-          imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-          contentDescription = null,
-          tint = StarDust3,
-          modifier = Modifier.size(12.dp),
-        )
-      }
-
-      if (showGeckoTerminal) {
-        Row(
-          verticalAlignment = Alignment.CenterVertically,
-          modifier =
-            Modifier
-              .defaultMinSize(minHeight = 48.dp)
-              .clip(RoundedCornerShape(12.dp))
-              .clickable { uriHandler.openUri(TailrideConstants.GECKOTERMINAL_ATTRIBUTION_URL) }
-              .padding(horizontal = 4.dp)
-              .testTag("geckoterminal_attribution_link"),
-        ) {
-          Image(
-            painter = painterResource(R.drawable.gt_logo),
-            contentDescription = "GeckoTerminal logo",
-            modifier = Modifier.size(20.dp),
-          )
-          Spacer(modifier = Modifier.width(8.dp))
-          Text(
-            text = onchainAttributionText,
-            style = MaterialTheme.typography.bodySmall,
-            color = StarDust3,
-          )
-          Spacer(modifier = Modifier.width(4.dp))
-          Icon(
-            imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-            contentDescription = null,
-            tint = StarDust3,
-            modifier = Modifier.size(12.dp),
-          )
-        }
+        Image(painter = painterResource(R.drawable.gt_logo), contentDescription = onchainAttributionText, modifier = Modifier.size(14.dp))
+        Text("GeckoTerminal", style = MaterialTheme.typography.labelSmall, color = TailColors.textSecondary)
       }
     }
   }
@@ -579,15 +567,15 @@ fun ConnectWalletChip(
 
   val background =
     if (isConnected) {
-      GeckoGreen.blendWithMoonNight(0.12f)
+      Sky.copy(alpha = 0.12f)
     } else {
-      StarDust9
+      TailColors.surface
     }
   val border =
     if (isConnected) {
-      GeckoGreen.blendWithMoonNight(0.40f)
+      Sky.copy(alpha = 0.40f)
     } else {
-      StarDust7
+      TailColors.outline
     }
 
   Box(
@@ -608,19 +596,19 @@ fun ConnectWalletChip(
           Icon(
             imageVector = Icons.Rounded.AccountBalanceWallet,
             contentDescription = stringResource(R.string.connect_wallet),
-            tint = GeckoGreen,
+            tint = Sky,
             modifier = Modifier.size(16.dp),
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
             text = stringResource(R.string.connect_wallet),
             style = MaterialTheme.typography.labelMedium,
-            color = MoonLight,
+            color = TailColors.textPrimary,
           )
         }
         is WalletState.Connecting -> {
           CircularProgressIndicator(
-            color = GeckoGreen,
+            color = Sky,
             strokeWidth = 2.dp,
             modifier = Modifier.size(14.dp),
           )
@@ -628,12 +616,12 @@ fun ConnectWalletChip(
           Text(
             text = stringResource(R.string.connecting_wallet),
             style = MaterialTheme.typography.labelMedium,
-            color = StarDust3,
+            color = TailColors.textSecondary,
           )
         }
         is WalletState.Connected -> {
           Box(
-            modifier = Modifier.size(8.dp).clip(CircleShape).background(GeckoGreen),
+            modifier = Modifier.size(8.dp).clip(CircleShape).background(Sky),
           )
           Spacer(modifier = Modifier.width(8.dp))
           Text(
@@ -642,7 +630,7 @@ fun ConnectWalletChip(
               MaterialTheme.typography.labelMedium.copy(
                 fontFamily = JetBrainsMonoFontFamily,
               ),
-            color = MoonLight,
+            color = TailColors.textPrimary,
           )
         }
       }
@@ -650,39 +638,270 @@ fun ConnectWalletChip(
   }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun WalletNotInstalledDialog(
+fun WalletSheet(
+  walletState: WalletState.Connected,
+  balanceLamports: Long?,
+  isBalanceLoading: Boolean,
+  isAirdropping: Boolean,
+  airdropMessage: String?,
+  airdropFailed: Boolean,
+  onRefreshBalance: () -> Unit,
+  onGetDevnetSol: () -> Unit,
   onDismiss: () -> Unit,
+  onDisconnect: () -> Unit,
 ) {
-  AlertDialog(
+  val clipboard = LocalClipboardManager.current
+  val uriHandler = LocalUriHandler.current
+  ModalBottomSheet(
     onDismissRequest = onDismiss,
-    containerColor = StarDust9,
-    titleContentColor = MoonLight,
-    textContentColor = StarDust3,
-    shape = RoundedCornerShape(24.dp),
-    title = {
-      Text(
-        text = stringResource(R.string.wallet_dialog_title),
-        style = MaterialTheme.typography.headlineSmall,
-      )
-    },
-    text = {
-      Text(
-        text = stringResource(R.string.wallet_dialog_body),
-        style = MaterialTheme.typography.bodyMedium,
-      )
-    },
-    confirmButton = {
-      TextButton(
-        onClick = onDismiss,
-        modifier = Modifier.defaultMinSize(minHeight = 48.dp).testTag("wallet_dialog_dismiss"),
+    containerColor = TailColors.surface,
+    contentColor = TailColors.textPrimary,
+  ) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Text("Wallet connected", style = MaterialTheme.typography.headlineSmall, color = TailColors.textPrimary)
+      Text("Solana address", style = MaterialTheme.typography.labelMedium, color = TailColors.textSecondary)
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = TailColors.background,
+        border = BorderStroke(1.dp, TailColors.outline),
+        modifier = Modifier.fillMaxWidth(),
       ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+          Text(
+            text = walletState.shortAddress,
+            style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
+            color = TailColors.textPrimary,
+          )
+          OutlinedButton(
+            onClick = { clipboard.setText(AnnotatedString(walletState.address)) },
+            modifier = Modifier.defaultMinSize(minHeight = 44.dp),
+          ) { Text("Copy address") }
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text("Network", color = TailColors.textSecondary, style = MaterialTheme.typography.bodyMedium)
+        Surface(
+          shape = CircleShape,
+          color = Sky.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, Sky),
+        ) {
+          Text(
+            "Devnet",
+            color = Sky,
+            style = MaterialTheme.typography.labelMedium,
+            modifier = Modifier.padding(horizontal = 11.dp, vertical = 6.dp),
+          )
+        }
+      }
+
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = TailColors.background,
+        border = BorderStroke(1.dp, TailColors.outline),
+        modifier = Modifier.fillMaxWidth(),
+      ) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+          Text("SOL balance", color = TailColors.textSecondary, style = MaterialTheme.typography.labelMedium)
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            val balanceLabel =
+              when {
+                isBalanceLoading -> "Checking balance…"
+                balanceLamports == null -> "Unavailable"
+                else -> String.format(Locale.US, "%.4f SOL", balanceLamports / 1_000_000_000.0)
+              }
+            Text(
+              balanceLabel,
+              color = TailColors.textPrimary,
+              style = MaterialTheme.typography.titleMedium.tabular,
+            )
+            TextButton(onClick = onRefreshBalance, enabled = !isBalanceLoading) {
+              Text("Refresh")
+            }
+          }
+        }
+      }
+
+      if (walletState.isSeekerHolder) {
+        Surface(
+          shape = CircleShape,
+          color = Lambo.copy(alpha = 0.16f),
+          border = BorderStroke(1.dp, Lambo),
+        ) {
+          Text(
+            text = "Seeker Genesis",
+            color = Lambo,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+          )
+        }
+      }
+
+      Button(
+        onClick = onGetDevnetSol,
+        enabled = !isAirdropping,
+        colors = ButtonDefaults.buttonColors(containerColor = TailColors.primary, contentColor = TailColors.onPrimary),
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+      ) {
+        if (isAirdropping) {
+          CircularProgressIndicator(
+            strokeWidth = 2.dp,
+            modifier = Modifier.size(18.dp),
+            color = TailColors.onPrimary,
+          )
+          Spacer(modifier = Modifier.width(8.dp))
+        }
+        Text(if (isAirdropping) "Requesting 1 SOL…" else "Get devnet SOL")
+      }
+
+      airdropMessage?.let { message ->
         Text(
-          text = stringResource(R.string.wallet_dialog_dismiss),
-          color = GeckoGreen,
-          style = MaterialTheme.typography.labelLarge,
+          text = message,
+          color = if (airdropFailed) Tongue else GeckoGreen,
+          style = MaterialTheme.typography.bodySmall,
         )
       }
-    },
-  )
+      if (airdropFailed) {
+        OutlinedButton(
+          onClick = {
+            clipboard.setText(AnnotatedString(walletState.address))
+            uriHandler.openUri("https://faucet.solana.com")
+          },
+          modifier = Modifier.fillMaxWidth().height(48.dp),
+        ) { Text("Copy address & open faucet") }
+      }
+
+      Button(
+        onClick = onDisconnect,
+        colors = ButtonDefaults.buttonColors(containerColor = Tongue, contentColor = androidx.compose.ui.graphics.Color.White),
+        modifier = Modifier.fillMaxWidth().height(50.dp),
+      ) { Text("Disconnect wallet") }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun WalletNotInstalledSheet(onDismiss: () -> Unit, onRetry: () -> Unit) {
+  val uriHandler = LocalUriHandler.current
+  ModalBottomSheet(onDismissRequest = onDismiss, containerColor = TailColors.surface, contentColor = TailColors.textPrimary) {
+    Column(
+      modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp).padding(bottom = 28.dp),
+      verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+      Text(
+        "You need a Solana wallet app to sign rides",
+        style = MaterialTheme.typography.headlineSmall,
+        color = TailColors.textPrimary,
+      )
+      Text(
+        "1. Install a Solana wallet app that supports Mobile Wallet Adapter (MWA).",
+        style = MaterialTheme.typography.bodyMedium,
+        color = TailColors.textSecondary,
+      )
+      Text(
+        "For testing, install the Mock MWA Wallet.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = TailColors.textPrimary,
+      )
+      TextButton(
+        onClick = { uriHandler.openUri("https://github.com/solana-mobile/mock-mwa-wallet") },
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 44.dp),
+      ) { Text("Open Mock MWA Wallet on GitHub") }
+      Text(
+        "2. Set a screen lock PIN on the emulator in Android Settings.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = TailColors.textSecondary,
+      )
+      Text(
+        "3. Come back to Tailride and tap Connect.",
+        style = MaterialTheme.typography.bodyMedium,
+        color = TailColors.textSecondary,
+      )
+      Button(
+        onClick = onRetry,
+        colors = ButtonDefaults.buttonColors(containerColor = TailColors.primary, contentColor = TailColors.onPrimary),
+        modifier = Modifier.fillMaxWidth().height(52.dp),
+      ) { Text("Connect", style = MaterialTheme.typography.titleMedium) }
+      TextButton(
+        onClick = onDismiss,
+        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
+      ) { Text("Not now", color = TailColors.textSecondary) }
+    }
+  }
+}
+
+@Composable
+fun TailrideGlyph(modifier: Modifier = Modifier) {
+  val accent = TailColors.primary
+  val soft = accent.copy(alpha = 0.55f)
+  Canvas(modifier = modifier) {
+    val w = size.width
+    val h = size.height
+    val stroke = h * 0.13f
+    val tail =
+      Path().apply {
+        moveTo(w * 0.06f, h * 0.78f)
+        lineTo(w * 0.32f, h * 0.40f)
+        lineTo(w * 0.52f, h * 0.60f)
+        lineTo(w * 0.74f, h * 0.20f)
+      }
+    drawPath(tail, accent, style = Stroke(width = stroke, cap = StrokeCap.Round, join = StrokeJoin.Round))
+    drawCircle(accent, radius = stroke * 0.95f, center = Offset(w * 0.80f, h * 0.19f))
+    drawLine(soft, Offset(w * 0.06f, h * 0.94f), Offset(w * 0.94f, h * 0.94f), strokeWidth = stroke * 0.8f, cap = StrokeCap.Round)
+  }
+}
+
+@Composable
+fun StatStripCell(
+  label: String,
+  value: String,
+  supporting: String,
+  valueColor: Color,
+  modifier: Modifier = Modifier,
+) {
+  Column(
+    modifier = modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+    horizontalAlignment = Alignment.CenterHorizontally,
+    verticalArrangement = Arrangement.spacedBy(2.dp),
+  ) {
+    Text(
+      text = label,
+      style = MaterialTheme.typography.labelSmall,
+      color = TailColors.textSecondary,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = value,
+      style = MaterialTheme.typography.titleLarge.tabular,
+      color = valueColor,
+      maxLines = 1,
+      overflow = TextOverflow.Ellipsis,
+    )
+    Text(
+      text = supporting,
+      style = MaterialTheme.typography.labelSmall,
+      color = TailColors.textTertiary,
+      maxLines = 1,
+    )
+  }
+}
+
+@Composable
+fun StatStripDivider(modifier: Modifier = Modifier) {
+  Box(modifier = modifier.width(1.dp).fillMaxHeight().background(TailColors.outline))
 }

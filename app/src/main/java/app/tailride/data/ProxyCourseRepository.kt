@@ -27,11 +27,12 @@ class ProxyCourseRepository(
   override suspend fun getFeaturedAssets(): RemoteState<List<AssetRef>> =
     when (val res = apiClient.getFeatured()) {
       is ApiResult.Success -> {
-        val assets = res.data.results.map { it.toAssetRef() }
+        val assets = res.data.toAssets()
         if (assets.isEmpty()) RemoteState.Empty else RemoteState.Success(assets)
       }
       is ApiResult.Offline -> RemoteState.Offline
       is ApiResult.RateLimited -> RemoteState.RateLimited
+      is ApiResult.NotFound -> RemoteState.Empty
       is ApiResult.ServerError -> RemoteState.ServerError
     }
 
@@ -44,6 +45,14 @@ class ProxyCourseRepository(
         val now = clockMs()
         val dateLabel = formatDateLabel(daily.course.fetchedAtEpochMs(now), daily.date)
         val rawCourseJson = apiClient.encodeCourseJson(daily.course)
+        val courseHash =
+          (CourseBuilder.build(
+            assetKey = asset.assetKey,
+            range = range,
+            candles = daily.course.toCandles(),
+            liquiditySeries = daily.course.toLiquidityPairs(),
+            events = daily.course.events,
+          ) as? CourseBuildResult.Success)?.course?.courseHash.orEmpty()
         courseCacheDao.upsert(
           CourseCacheEntity(
             cacheKey = CourseCacheEntity.makeKey(asset.assetKey, range.code),
@@ -61,11 +70,13 @@ class ProxyCourseRepository(
             mystery = daily.mystery,
             range = range,
             asset = asset,
+            courseHash = courseHash,
           ),
         )
       }
       is ApiResult.Offline -> RemoteState.Offline
       is ApiResult.RateLimited -> RemoteState.RateLimited
+      is ApiResult.NotFound -> RemoteState.Empty
       is ApiResult.ServerError -> RemoteState.ServerError
     }
 
@@ -79,6 +90,7 @@ class ProxyCourseRepository(
       }
       is ApiResult.Offline -> RemoteState.Offline
       is ApiResult.RateLimited -> RemoteState.RateLimited
+      is ApiResult.NotFound -> RemoteState.Empty
       is ApiResult.ServerError -> RemoteState.ServerError
     }
   }
@@ -135,6 +147,7 @@ class ProxyCourseRepository(
         CourseLoadResult.Offline
       }
       is ApiResult.RateLimited -> CourseLoadResult.RateLimited
+      is ApiResult.NotFound -> CourseLoadResult.Empty
       is ApiResult.ServerError -> CourseLoadResult.ServerError(res.message)
     }
   }
@@ -147,6 +160,7 @@ class ProxyCourseRepository(
       }
       is ApiResult.Offline -> RemoteState.Offline
       is ApiResult.RateLimited -> RemoteState.RateLimited
+      is ApiResult.NotFound -> RemoteState.Empty
       is ApiResult.ServerError -> RemoteState.ServerError
     }
 
