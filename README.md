@@ -88,4 +88,4 @@ Android validation runs on GitHub Actions (`.github/workflows/android-validation
 
 ## Demo video
 
-TODO before submission: a public link to a demo video (max 3 minutes) showing the wallet flow on an Android emulator with the Mock MWA Wallet.
+[Watch the demo on YouTube](https://youtube.com/shorts/Vv5odxQ0Ay0?feature=share) (under 3 minutes, wallet flow shown on an Android emulator with the Mock MWA Wallet).
