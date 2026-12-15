@@ -8,9 +8,9 @@ Built for the **Long Tail: Seeker Mobile Apps with CoinGecko Data** track.
 | --- | --- |
 | ![Home](docs/screenshots/home.png) | ![Ride](docs/screenshots/ride.png) |
 
-| Ride report | My rides |
+| Ride report | Journal |
 | --- | --- |
-| ![Report](docs/screenshots/report.png) | ![My Rides](docs/screenshots/my-rides.png) |
+| ![Report](docs/screenshots/report.png) | ![Journal](docs/screenshots/journal.png) |
 
 ## What it is
 
