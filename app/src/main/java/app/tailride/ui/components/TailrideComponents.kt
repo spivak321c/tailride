@@ -49,7 +49,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -68,10 +70,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import app.tailride.core.RiskChipData
 import app.tailride.core.RiskTone
 import app.tailride.core.TailrideConstants
@@ -102,52 +107,22 @@ fun TailrideButton(
   enabled: Boolean = true,
   testTag: String = "tailride_button",
 ) {
-  val interactionSource = remember { MutableInteractionSource() }
-  val isPressed by interactionSource.collectIsPressedAsState()
-  val reduceMotion = LocalReduceMotion.current
-  val scale by
-    animateFloatAsState(
-      targetValue = if (isPressed && enabled && !reduceMotion) MotionTokens.ButtonPressScale else 1f,
-      animationSpec = MotionTokens.playfulSpring(),
-      label = "tailride_button_scale",
-    )
-
-  Button(
+  TrailheadButton(
+    text = text,
     onClick = onClick,
+    modifier = modifier,
     enabled = enabled,
-    interactionSource = interactionSource,
-    shape = RoundedCornerShape(18.dp),
-    elevation = ButtonDefaults.buttonElevation(6.dp, 1.dp, 6.dp, 7.dp, 0.dp),
-    colors =
-      ButtonDefaults.buttonColors(
-        containerColor = TailColors.primary,
-        contentColor = TailColors.onPrimary,
-        disabledContainerColor = TailColors.surfaceAlt,
-        disabledContentColor = TailColors.textSecondary,
-      ),
-    contentPadding = PaddingValues(horizontal = 24.dp),
-    modifier =
-      modifier
-        .fillMaxWidth()
-        .height(60.dp)
-        .scale(scale)
-        .testTag(testTag),
-  ) {
-    Text(
-      text = text,
-      style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-      maxLines = 1,
-      overflow = TextOverflow.Ellipsis,
-    )
-  }
+    variant = TrailheadButtonVariant.PRIMARY,
+    testTag = testTag,
+  )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RiskChip(
   data: RiskChipData,
   modifier: Modifier = Modifier,
 ) {
+  var expanded by remember { mutableStateOf(false) }
   val accent =
     when (data.tone) {
       RiskTone.GOOD -> GeckoGreen
@@ -158,35 +133,23 @@ fun RiskChip(
   val fill = accent.copy(alpha = 0.12f)
   val border = accent.copy(alpha = 0.40f)
 
-  TooltipBox(
-    positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
-    tooltip = {
-      if (!data.subtitle.isNullOrBlank()) {
-        PlainTooltip {
-          Text(
-            text = data.subtitle,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
-          )
-        }
-      }
-    },
-    state = rememberTooltipState(),
-    modifier = modifier,
+  Surface(
+    shape = CircleShape,
+    color = fill,
+    border = BorderStroke(1.dp, border),
+    tonalElevation = 0.dp,
+    shadowElevation = 0.dp,
+    modifier =
+      modifier
+        .defaultMinSize(minHeight = 48.dp)
+        .clickable(
+          role = androidx.compose.ui.semantics.Role.Button,
+          onClickLabel = if (data.subtitle.isNullOrBlank()) null else "More information",
+          onClick = { if (!data.subtitle.isNullOrBlank()) expanded = !expanded },
+        ),
   ) {
-    Surface(
-      shape = CircleShape,
-      color = fill,
-      border = BorderStroke(1.dp, border),
-      tonalElevation = 0.dp,
-      shadowElevation = 0.dp,
-      modifier = Modifier.defaultMinSize(minHeight = 48.dp),
-    ) {
-      Row(
-        verticalAlignment = Alignment.CenterVertically,
-        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-      ) {
+    Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
+      Row(verticalAlignment = Alignment.CenterVertically) {
         Box(
           modifier = Modifier.size(8.dp).clip(CircleShape).background(accent),
         )
@@ -201,13 +164,20 @@ fun RiskChip(
         )
         if (!data.subtitle.isNullOrBlank()) {
           Spacer(modifier = Modifier.width(6.dp))
-          Icon(
-            imageVector = Icons.Rounded.Info,
-            contentDescription = "More information: ${data.subtitle}",
-            tint = TailColors.textSecondary,
-            modifier = Modifier.size(14.dp),
+          Text(
+            text = if (expanded) "−" else "+",
+            style = MaterialTheme.typography.labelMedium,
+            color = TailColors.textSecondary,
           )
         }
+      }
+      if (expanded && !data.subtitle.isNullOrBlank()) {
+        Text(
+          text = data.subtitle.orEmpty(),
+          style = MaterialTheme.typography.bodySmall,
+          color = TailColors.textSecondary,
+          modifier = Modifier.padding(top = 4.dp, start = 16.dp),
+        )
       }
     }
   }
@@ -293,6 +263,7 @@ fun SampleSnapshotBanner(
   }
 }
 
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun AssetLogoAvatar(
   logoUrl: String?,
@@ -301,20 +272,21 @@ fun AssetLogoAvatar(
   size: Dp = 40.dp,
   modifier: Modifier = Modifier,
 ) {
+  val tokens = TailColors.tokens
   val monogram: @Composable () -> Unit = {
     Box(
       modifier =
         Modifier
           .size(size)
           .clip(CircleShape)
-          .background(accent.copy(alpha = 0.24f))
-          .border(1.dp, accent.copy(alpha = 0.45f), CircleShape),
+          .background(tokens.surf)
+          .border(1.5.dp, tokens.lineStrong, CircleShape),
       contentAlignment = Alignment.Center,
     ) {
       Text(
-        text = symbol.take(2).ifBlank { "?" },
+        text = symbol.take(2).ifBlank { "?" }.uppercase(),
         style = MaterialTheme.typography.labelMedium,
-        color = TailColors.textPrimary,
+        color = tokens.ink,
       )
     }
   }
@@ -337,8 +309,8 @@ fun AssetLogoAvatar(
         modifier
           .size(size)
           .clip(CircleShape)
-          .background(TailColors.surfaceAlt)
-          .border(1.dp, TailColors.outline, CircleShape),
+          .background(tokens.surf)
+          .border(1.5.dp, tokens.lineStrong, CircleShape),
     )
   }
 }
@@ -524,35 +496,87 @@ fun AttributionFooter(
   modifier: Modifier = Modifier,
   attributionText: String = stringResource(R.string.attribution_coingecko),
   onchainAttributionText: String = stringResource(R.string.attribution_geckoterminal),
+  rightLabel: String? = "Devnet",
+) {
+  val tokens = TailColors.tokens
+  Row(
+    modifier =
+      modifier
+        .fillMaxWidth()
+        .background(tokens.page)
+        .padding(horizontal = 16.dp, vertical = 2.dp)
+        .testTag("attribution_footer"),
+    verticalAlignment = Alignment.CenterVertically,
+  ) {
+    Row(
+      modifier = Modifier.weight(1f),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      AttributionLink(
+        logoRes = R.drawable.cg_logo,
+        label = if (showGeckoTerminal) "CoinGecko" else "CoinGecko · Market data",
+        description = attributionText,
+        url = TailrideConstants.COINGECKO_ATTRIBUTION_URL,
+        testTag = "coingecko_attribution_link",
+      )
+      if (showGeckoTerminal) {
+        Text(
+          "·",
+          style = app.tailride.ui.theme.TrailheadType.attribution.copy(letterSpacing = 0.12.em),
+          color = tokens.ink2,
+        )
+        AttributionLink(
+          logoRes = R.drawable.gt_logo,
+          label = "GeckoTerminal",
+          description = onchainAttributionText,
+          url = TailrideConstants.GECKOTERMINAL_ATTRIBUTION_URL,
+          testTag = "geckoterminal_attribution_link",
+        )
+      }
+    }
+    if (rightLabel != null) {
+      Text(
+        rightLabel.uppercase(),
+        style = app.tailride.ui.theme.TrailheadType.attribution.copy(letterSpacing = 0.12.em),
+        color = tokens.ink2,
+        maxLines = 1,
+      )
+    }
+  }
+}
+
+@Composable
+private fun AttributionLink(
+  logoRes: Int,
+  label: String,
+  description: String,
+  url: String,
+  testTag: String,
 ) {
   val uriHandler = LocalUriHandler.current
   Row(
-    modifier = modifier.fillMaxWidth().background(TailColors.background).padding(horizontal = 16.dp).testTag("attribution_footer"),
+    modifier =
+      Modifier
+        .defaultMinSize(minHeight = 48.dp)
+        .clip(RoundedCornerShape(10.dp))
+        .clickable { uriHandler.openUri(url) }
+        .padding(horizontal = 4.dp, vertical = 8.dp)
+        .testTag(testTag),
     verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.spacedBy(14.dp),
+    horizontalArrangement = Arrangement.spacedBy(7.dp),
   ) {
-    Row(
-      modifier = Modifier.defaultMinSize(minHeight = 48.dp).clip(RoundedCornerShape(10.dp))
-        .clickable { uriHandler.openUri(TailrideConstants.COINGECKO_ATTRIBUTION_URL) }
-        .padding(horizontal = 4.dp, vertical = 8.dp).testTag("coingecko_attribution_link"),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(7.dp),
-    ) {
-      Image(painter = painterResource(R.drawable.cg_logo), contentDescription = attributionText, modifier = Modifier.size(14.dp))
-      Text("CoinGecko", style = MaterialTheme.typography.labelSmall, color = TailColors.textSecondary)
-    }
-    if (showGeckoTerminal) {
-      Row(
-        modifier = Modifier.defaultMinSize(minHeight = 48.dp).clip(RoundedCornerShape(10.dp))
-          .clickable { uriHandler.openUri(TailrideConstants.GECKOTERMINAL_ATTRIBUTION_URL) }
-          .padding(horizontal = 4.dp, vertical = 8.dp).testTag("geckoterminal_attribution_link"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
-      ) {
-        Image(painter = painterResource(R.drawable.gt_logo), contentDescription = onchainAttributionText, modifier = Modifier.size(14.dp))
-        Text("GeckoTerminal", style = MaterialTheme.typography.labelSmall, color = TailColors.textSecondary)
-      }
-    }
+    Image(
+      painter = painterResource(logoRes),
+      contentDescription = description,
+      modifier = Modifier.size(14.dp),
+    )
+    Text(
+      label.uppercase(),
+      style = app.tailride.ui.theme.TrailheadType.attribution.copy(letterSpacing = 0.12.em),
+      color = TailColors.textSecondary,
+      maxLines = 1,
+    )
   }
 }
 
@@ -872,6 +896,9 @@ fun StatStripCell(
   supporting: String,
   valueColor: Color,
   modifier: Modifier = Modifier,
+  labelStyle: TextStyle = MaterialTheme.typography.labelSmall,
+  valueStyle: TextStyle = MaterialTheme.typography.titleLarge.tabular,
+  supportingStyle: TextStyle = MaterialTheme.typography.labelSmall,
 ) {
   Column(
     modifier = modifier.padding(horizontal = 10.dp, vertical = 12.dp),
@@ -880,23 +907,26 @@ fun StatStripCell(
   ) {
     Text(
       text = label,
-      style = MaterialTheme.typography.labelSmall,
+      style = labelStyle,
       color = TailColors.textSecondary,
-      maxLines = 1,
+      maxLines = 2,
       overflow = TextOverflow.Ellipsis,
+      textAlign = TextAlign.Center,
     )
     Text(
       text = value,
-      style = MaterialTheme.typography.titleLarge.tabular,
+      style = valueStyle,
       color = valueColor,
       maxLines = 1,
       overflow = TextOverflow.Ellipsis,
     )
     Text(
       text = supporting,
-      style = MaterialTheme.typography.labelSmall,
-      color = TailColors.textTertiary,
-      maxLines = 1,
+      style = supportingStyle,
+      color = TailColors.textSecondary,
+      maxLines = 2,
+      overflow = TextOverflow.Ellipsis,
+      textAlign = TextAlign.Center,
     )
   }
 }
